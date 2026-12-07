@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>두 손 용사 대작전 · 마을 축제 지도</title>
+<link rel="preload" as="image" href="bg/village-map.jpg">
+<link rel="stylesheet" href="css/game.css?v=20261207b">
+</head>
+<body>
+<main id="stage" aria-label="두 손 용사 대작전 게임 화면">
+  <img id="bg" src="bg/village-map.jpg" alt="" draggable="false">
+  <div id="world"></div>
+  <div id="fx" aria-hidden="true"></div>
+  <div id="ui" aria-live="polite"></div>
+  <div id="hud">
+    <button id="mapBtn" class="hud-btn" type="button" hidden aria-label="마을 지도로 나가기">← 지도</button>
+    <div id="missionTag" hidden role="status"></div>
+    <button id="soundBtn" class="hud-btn" type="button" aria-pressed="false" aria-label="소리 켜기">
+      <span aria-hidden="true" id="soundIcon">🔇</span><span>소리</span>
+    </button>
+    <button id="teacherBtn" class="hud-btn" type="button"
+            aria-label="선생님 메뉴 (1초 동안 누르고 있기, 또는 Shift+Enter)">
+      <i class="fill"></i><span>선생님</span>
+    </button>
+  </div>
+  <img id="hand" src="ui/hint-hand.png" alt="" draggable="false" aria-hidden="true">
+  <div id="curtain"></div>
+</main>
+
+<dialog id="teacher" aria-labelledby="teacherTitle"></dialog>
+
+<script src="js/config.js?v=20261207b"></script>
+<script src="js/layouts.js?v=20261207b"></script>
+<script src="js/game.js?v=20261207b"></script>
+</body>
+</html>
