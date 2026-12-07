@@ -260,6 +260,7 @@
    * 4. 장면 실행기 · 그림 · 움직임 · 힌트 손
    * ============================================================ */
   class Abort extends Error {}
+  window.addEventListener('unhandledrejection', e => { if (e.reason instanceof Abort) e.preventDefault(); }); // 장면 전환 중단은 오류 아님
   let ctx = null, goSeq = 0;
   const ACTIVE = { input: null };
   const SCENES = {};
@@ -268,19 +269,21 @@
     const ac = new AbortController();
     const c = { id, ac, signal: ac.signal, timers: new Set(), cleanups: [], replay: false, special: false, station: id, hintNow: null };
     c.alive = () => !ac.signal.aborted;
-    c.wait = ms => new Promise((res, rej) => {
+    // 장면을 떠날 때 생기는 Abort는 정상 종료: 기다리는 쪽이 없어도 콘솔 오류로 남지 않게 함
+    const quiet = pr => { pr.catch(() => {}); return pr; };
+    c.wait = ms => quiet(new Promise((res, rej) => {
       if (ac.signal.aborted) return rej(new Abort());
       const t = setTimeout(() => { c.timers.delete(t); res(); }, ms);
       c.timers.add(t);
       ac.signal.addEventListener('abort', () => { clearTimeout(t); rej(new Abort()); }, { once: true });
-    });
+    }));
     c.later = (fn, ms) => { const t = setTimeout(() => { c.timers.delete(t); if (c.alive()) fn(); }, ms); c.timers.add(t); };
     c.on = (target, type, fn, opts = {}) => target.addEventListener(type, fn, { ...opts, signal: ac.signal });
-    c.promise = exec => new Promise((res, rej) => {
+    c.promise = exec => quiet(new Promise((res, rej) => {
       if (ac.signal.aborted) return rej(new Abort());
       ac.signal.addEventListener('abort', () => rej(new Abort()), { once: true });
       exec(res, rej);
-    });
+    }));
     c.cleanup = fn => c.cleanups.push(fn);
     return c;
   }
