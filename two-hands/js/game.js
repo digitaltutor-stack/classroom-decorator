@@ -3386,17 +3386,9 @@
     if (inp && document.contains(inp) && e.target !== inp && !e.target.closest('button')) e.preventDefault();
   });
 
-  // 선생님 메뉴: 1초 길게 누르기 또는 Shift+Enter
-  const tBtn = $('#teacherBtn'), tFill = tBtn.querySelector('.fill');
-  let pressT = null, pressA = null;
-  const pressStart = e => {
-    if (e.button !== undefined && e.button !== 0) return;
-    pressA = tFill.animate([{ height: '0%' }, { height: '100%' }], { duration: 900, fill: 'forwards' });
-    pressT = setTimeout(() => { pressCancel(); openTeacher(); }, 900);
-  };
-  const pressCancel = () => { clearTimeout(pressT); pressT = null; if (pressA) { pressA.cancel(); pressA = null; } };
-  tBtn.addEventListener('pointerdown', pressStart);
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => tBtn.addEventListener(t, pressCancel));
+  // 선생님 메뉴: 한 번 클릭(또는 Enter) → 번호 입력. 번호가 있어 길게 누를 필요 없음
+  const tBtn = $('#teacherBtn');
+  tBtn.addEventListener('click', () => openTeacher());
   tBtn.addEventListener('keydown', e => { if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); openTeacher(); } });
   teacherDlg.addEventListener('close', () => {
     document.documentElement.classList.toggle('reduce', !!SET.reduceMotion);
