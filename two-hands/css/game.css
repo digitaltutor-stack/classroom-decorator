@@ -674,3 +674,27 @@ html.reduce .pair-glow, html.reduce .mouse-wrap svg, html.reduce .tw.thief img {
 #teacher button:disabled { opacity: .45; cursor: not-allowed; }
 #testChip { top: auto; bottom: 16px; right: 20px; height: 56px; font-size: 22px; background: #c0392b; }
 #testChip[hidden] { display: none; }
+
+/* ---------- 얼음별 추격전 v2 · 챔피언컵 3단계 ---------- */
+.ice.mover.pop { animation: icePop .28s cubic-bezier(.3,1.6,.5,1); }
+@keyframes icePop { from { transform: scale(.3); opacity: .2; } to { transform: scale(1); opacity: 1; } }
+.ice.mover.melting { animation: iceMelt .25s steps(2) infinite; }
+@keyframes iceMelt { 50% { opacity: .45; } }
+html.reduce .ice.mover.pop, html.reduce .ice.mover.melting { animation: none; }
+html.reduce .ice.mover.melting { opacity: .6; }
+.fest-score small { font-size: 26px; color: #cfe9e1; margin-left: 8px; }
+.hearts { position: absolute; left: 236px; top: 104px; z-index: 21; pointer-events: none; display: flex; gap: 6px; padding: 4px 14px 6px; border-radius: 14px; background: rgba(31, 58, 76, .85); }
+.hearts i { font-style: normal; font-size: 40px; line-height: 1; color: #ff5a6e; }
+.hearts i.off { color: #6b7a86; }
+.boss-hp { position: absolute; left: 236px; top: 22px; z-index: 21; pointer-events: none; display: flex; align-items: center; gap: 8px; padding: 8px 22px 10px; border-radius: 18px; background: rgba(31, 58, 76, .9); color: #fff; font-size: 30px; }
+.boss-hp i { width: 34px; height: 22px; border-radius: 6px; background: #8fd8ff; box-shadow: inset 0 -4px 0 rgba(0,0,0,.2); }
+.boss-hp i.off { background: #4a5966; }
+.boss-ice { z-index: 6; filter: drop-shadow(0 0 18px #bfe8ff); }
+.boss-ice img { width: 100%; height: 100%; }
+.boss-ice .crown { position: absolute; left: 50%; top: -34%; width: 58%; height: auto; transform: translateX(-50%); pointer-events: none; }
+.medal-row { display: flex; gap: 12px; justify-content: center; margin: 8px 0 4px; }
+.medal { padding: 4px 14px 6px; border-radius: 14px; font-size: 26px; background: #eee; color: #9a8577; }
+.medal.on.m1 { background: #e3a26b; color: #fff; }
+.medal.on.m2 { background: #b8c4cc; color: #2c3e50; }
+.medal.on.m3 { background: #f2c94c; color: #6b4a00; }
+#ui > .hearts, #ui > .boss-hp { pointer-events: none; }

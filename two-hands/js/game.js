@@ -92,7 +92,7 @@
       sub: {},             // 칸 안 세부 진행 (예: 광장 ③ 문장 완료)
       // 이번 탭 개인 기록. ice = 예전 고정 받침 얼음별(관람 기록으로만 보존), chase = 새 이동 표적
       records: { ice: { best: 0, bestHelp: 0, plays: 0 }, thief: { best: null, bestHelp: null, plays: 0 }, turbo: { best: 0, bestHelp: 0, plays: 0 },
-        chase: { best: 0, bestHelp: 0, plays: 0 }, bread: { best: 0, bestHelp: 0, plays: 0 }, cup: { best: null, bestHelp: null, plays: 0 } },
+        chase: { best: 0, bestHelp: 0, plays: 0, medal: 0 }, bread: { best: 0, bestHelp: 0, plays: 0 }, cup: { best: null, bestHelp: null, plays: 0 } },
       fest: { chase: false, bread: false, gold: false, badgeA: false, badgeB: false }, // 축제 도전 완주 · 챔피언컵 금깃발 (한 번씩)
       prog: Object.fromEntries(ORDER.map(k => [k, { m: 0, o: 0, st: 'todo' }])), // st: todo | doing | done | skipped
       plan: {},            // 역마다 미리 뽑아 둔 문제(자모·낱말·순서) → 돌아와도 같은 문제
@@ -111,7 +111,8 @@
     const f = freshP();
     o.v = 4;
     o.sub = o.sub || {};
-    o.fest = Object.assign({}, f.fest, o.fest || {});   // 예전 P.ending 'crumb'은 관람 이력일 뿐 빵비 완주로 세지 않음
+    o.fest = Object.assign({}, f.fest, o.fest || {});
+    if (o.records && o.records.cup) ['best', 'bestHelp'].forEach(k => { const b = o.records.cup[k]; if (b && b.medal == null) o.records.cup[k] = null; });   // 예전 30+30초 컵 기록은 비교 불가 → 새 3단계부터 (금깃발은 유지)   // 예전 P.ending 'crumb'은 관람 이력일 뿐 빵비 완주로 세지 않음
     o.records = o.records || {};
     for (const k of Object.keys(f.records)) o.records[k] = Object.assign({}, f.records[k], o.records[k] || {});
     o.stats = Object.assign({}, f.stats, o.stats || {});
@@ -2336,9 +2337,13 @@
    * ============================================================ */
   // 시제품 수치 — 수업 뒤 여기서만 고치면 됨
   const FEST = {
-    chase: { limit: 60, speed: 85, hold: 0.8, helpHold: 2.5, freeze: 2, guard: 0.6, emptyFrom: 5, size: 124, wave: 46 },
+    // speeds: 20초 구간마다 1초당 px / life: 별얼음이 녹기까지 초 / far: 새 얼음은 마우스에서 이만큼 떨어진 곳에
+    chase: { limit: 60, speeds: [140, 180, 220], hold: 0.3, helpHold: 2.5, helpSpeed: 0.6, life: [4.5, 4, 3.5], emptyLife: 5.5, far: 380,
+      freeze: 2, guard: 0.6, emptyFrom: 5, size: 124, wave: 46, rainbowStreak: 5, rainbowMax: 3,
+      medals: [12, 25, 40], medalNames: ['동별', '은별', '금별'] },
     bread: { limit: 45, fall: 230, every: 0.72, burnt: 0.24, needWithin: 1.4, shower: 5, size: 92 },
-    cup: { chaseLimit: 30, breadLimit: 30, stars: 12, traps: 1, deliveries: 3 }
+    // 챔피언컵 3단계: 단계 목표를 넘어야 다음 단계. 빈 얼음·탄 빵마다 하트 하나 (도움이면 하트 5개)
+    cup: { hearts: 3, helpHearts: 5, s1: { limit: 20, goal: 8, speedMul: 1.15 }, s2: { limit: 25, goal: 3 }, s3: { limit: 15, hits: 6, size: 190, speed: 260, speedUp: 45 } }
   };
   const LANE_Y = [300, 440, 580, 720];   // 별얼음 레인 중심 (서로 겹치지 않게 140px 간격, 얼음 124px)
   const LANE_DIR = [1, -1, -1, 1];   // 위아래 레인이 서로 다른 방향으로 흐름
@@ -2390,30 +2395,51 @@
    * 움직이는 별얼음: 버튼 하나 = 얼음 하나 (left/top을 프레임마다 옮겨 클릭 영역이 그림과 같이 움직임)
    * mode: 'practice'(시계 없음, 기록 없음) | 'timed'
    */
-  async function playChase(c, { limit = FEST.chase.limit, cup = false, help: help0 = false, title = '얼음별 추격전', practice = false, endless = false } = {}) {
+  /** 하트 표시 (챔피언컵) */
+  function heartsBox(life) {
+    const box = el('div', { class: 'hearts', role: 'status', 'aria-label': `하트 ${life.hearts}개` });
+    ui.appendChild(box);
+    const draw = () => { box.replaceChildren(...Array.from({ length: life.max }, (_, i) => el('i', { class: i < life.hearts ? 'on' : 'off', text: '♥' }))); box.setAttribute('aria-label', `하트 ${life.hearts}개`); };
+    draw();
+    return { box, draw, hit() { draw(); if (!SET.reduceMotion) anim(box, [{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { d: 380 }); } };
+  }
+  const medalOf = score => FEST.chase.medals.reduce((m, v, i) => (score >= v ? i + 1 : m), 0);   // 0 없음, 1 동, 2 은, 3 금
+
+  async function playChase(c, { limit = FEST.chase.limit, help: help0 = false, title = '얼음별 추격전', practice = false, endless = false, goal = null, life = null, speedMul = 1, phaseFrom = 1 } = {}) {
     const K = FEST.chase, S = K.size;
-    const G = { score: 0, traps: 0, broken: 0, streak: 0, help: help0, frozen: false, freezeEnd: 0, guardUntil: 0, ended: false, objs: [], rainbowQ: 0, rainbowOn: false, shout: false, lampsOff: 0, phase: 1, stopped: false };
+    const G = { score: 0, traps: 0, broken: 0, streak: 0, help: help0, frozen: false, freezeEnd: 0, guardUntil: 0, ended: false, objs: [], rainbowQ: 0, rainbowOn: false, rainbows: 0, shout: false, lampsOff: 0, phase: 1, stopped: false, melted: 0, reason: 'time' };
     const tagText = t => showPlayHud(`<b>${title}</b> ${t}`);
     const scoreBox = el('div', { class: 'fest-score', role: 'status' });
     ui.appendChild(scoreBox);
-    const setScore = () => { scoreBox.innerHTML = `별 <b>${G.score}</b>점`; };
+    const setScore = () => {
+      if (goal) { scoreBox.innerHTML = `별 <b>${G.score}</b> / ${goal}`; return; }
+      const m = medalOf(G.score);
+      scoreBox.innerHTML = `별 <b>${G.score}</b>점` + (practice || endless ? '' : m < 3 ? ` <small>${K.medalNames[m]}까지 ${K.medals[m] - G.score}</small>` : ' <small>금별!</small>');
+    };
     setScore();
+    const hearts = life ? heartsBox(life) : null;
     const loco = spr('sprites/locomotive.png', { x: 24, y: 806, w: 156, h: 121 }, { alt: '내 기차' });
     const lamps = practice ? [] : [520, 700, 880, 1060, 1240].map(x => spr('sprites/star-lantern.png', { x, y: 852, w: 62, h: 74 }, { cls: 'edge-lamp', alt: '' }));
     const frost = el('div', { class: 'frost' + (SET.reduceMotion ? ' still' : '') }); frost.style.display = 'none';
     const fText = el('div', { class: 'freeze-text', role: 'status' }); fText.style.display = 'none';
     ui.append(frost, fText);
     let clock = null;
+    // 마우스 위치(무대 좌표): 새 얼음은 마우스에서 멀리 → 한 자리에서 기다리기 막기
+    const ptr = { x: W / 2, y: H / 2 };
+    c.on(stage, 'pointermove', e => { const q = toStage(e); ptr.x = q.x; ptr.y = q.y; });
+    c.on(stage, 'pointerdown', e => { const q = toStage(e); ptr.x = q.x; ptr.y = q.y; });
 
     // ---- 얼음 만들기 ----
-    function makeObj(kind, lane, x, { speedMul = 1, bounce = false, wave = false, tag: tagLabel = null } = {}) {
-      const b = el('button', { type: 'button', class: 'ice mover ' + kind, 'aria-label': kind === 'empty' ? '별 없는 얼음' : kind === 'rainbow' ? '무지개별 얼음: 왼쪽 두 번' : '별 얼음: 왼쪽 두 번' });
+    function makeObj(kind, lane, x, { bounce = false, wave = false, tag: tagLabel = null, pop = false } = {}) {
+      const b = el('button', { type: 'button', class: 'ice mover ' + kind + (pop && !SET.reduceMotion ? ' pop' : ''), 'aria-label': kind === 'empty' ? '별 없는 얼음' : kind === 'rainbow' ? '무지개별 얼음: 왼쪽 두 번' : '별 얼음: 왼쪽 두 번' });
       const img = el('img', { src: kind === 'empty' ? ART.empty : kind === 'rainbow' ? 'sprites/ice-rainbow.png' : 'sprites/ice-star.png', alt: '', draggable: 'false' });
       b.append(img);
       if (tagLabel) b.append(el('span', { class: 'ice-tag', text: tagLabel }));
       b.style.width = S + 'px'; b.style.height = S + 'px';
       world.appendChild(b);
-      const o = { kind, lane, x, y: LANE_Y[lane] - S / 2, dir: LANE_DIR[lane], speedMul, bounce, wave: wave && !SET.reduceMotion, b, img, held: false, holdUntil: 0, cracked: false, broken: false, gone: false, trapped: false, lastClick: 0, helpT: 0 };
+      const t = now();
+      const life = bounce ? Infinity : kind === 'empty' ? K.emptyLife : kind === 'rainbow' ? 5 : K.life[G.phase - 1];
+      const o = { kind, lane, x, y: LANE_Y[lane] - S / 2, dir: LANE_DIR[lane], bounce, wave: wave && !SET.reduceMotion, b, img, held: false, holdUntil: 0, cracked: false, broken: false, gone: false, trapped: false, lastClick: 0, helpT: 0, born: t, dieAt: t + life };
       if (bounce) o.dir = Math.random() < 0.5 ? 1 : -1;
       draw(o);
       G.objs.push(o);
@@ -2430,6 +2456,7 @@
     }
     const now = () => (clock ? clock.t : 0);
     const locked = () => G.ended || G.frozen || G.stopped;
+    function finish(reason) { if (G.ended) return; G.ended = true; G.reason = reason; G.end && G.end(); }
     function onClick(o) {
       if (o.broken || o.gone || locked()) return;
       if (o.kind === 'empty') { trap(o); return; }
@@ -2456,7 +2483,7 @@
       o.gone = true;
       o.b.disabled = true;
       if (how === 'now') o.b.remove();
-      else anim(o.b, [{ opacity: 1 }, { opacity: 0 }], { d: 260, fill: 'forwards' }).then(() => o.b.remove());
+      else anim(o.b, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: how === 'melt' ? 'scale(.6) translateY(30px)' : 'scale(1)' }], { d: how === 'melt' ? 420 : 260, fill: 'forwards' }).then(() => o.b.remove());
     }
     function breakObj(o, viaHelp) {
       if (o.broken || o.gone || locked()) return;
@@ -2464,17 +2491,21 @@
       const p = center(o.b._r);
       const pts = o.kind === 'rainbow' ? 3 : 1;
       G.score += pts; G.broken++; G.streak++;
-      if (G.streak >= 3) { G.streak = 0; if (G.phase >= 2 && !G.rainbowOn && !practice) G.rainbowQ = 1; }  // 지급 뒤 0으로 → 루프 없음
+      // 연속 5번 정확하면 무지개별 (한 판 최대 3번, 지급 뒤 0으로)
+      if (G.streak >= K.rainbowStreak) { G.streak = 0; if (G.phase >= 2 && !G.rainbowOn && G.rainbows < K.rainbowMax && !practice && !goal) G.rainbowQ = 1; }
       o.img.style.visibility = 'hidden';
       removeObj(o, 'now');
       burst('sprites/ice-burst.png', { x: p.x - 110, y: p.y - 96, w: 220, h: 192 }, { d: 480, to: 1.4 });
       const star = spr('sprites/star.png', { x: p.x - 45, y: p.y - 48, w: 90, h: 97 }, { z: 9, alt: '' });
-      moveTo(star, { x: 120, y: 120, w: 50, h: 54 }, { d: 520, ease: 'ease-in' }).then(() => star.remove());
+      moveTo(star, { x: 300, y: 40, w: 50, h: 54 }, { d: 520, ease: 'ease-in' }).then(() => star.remove());
       if (o.kind === 'rainbow') { G.rainbowOn = false; const t = toast('무지개별 +3!', { x: p.x, y: Math.max(200, p.y - 90) }); c.later(() => t.remove(), 900); }
       sfx.ok();
+      const before = medalOf(G.score - pts), after = medalOf(G.score);
+      if (!goal && !practice && !endless && after > before) { const t = toast(`${K.medalNames[after - 1]} 달성!`, { y: 200 }); c.later(() => t.remove(), 1100); sfx.bell(); }
       setScore();
       if (viaHelp) G.usedHelp = true;
       G.onBreak && G.onBreak(o);
+      if (goal && G.score >= goal) finish('goal');
     }
     async function trap(o) {
       if (o.trapped || now() < G.guardUntil || locked()) return;
@@ -2486,6 +2517,7 @@
       o.b.classList.add('trapped');
       sfx.no(); sfx.thud();
       G.onTrap && G.onTrap(o);
+      if (life) { life.hearts = Math.max(0, life.hearts - 1); hearts.hit(); if (life.hearts <= 0) { fText.innerHTML = '하트가 없어요!'; finish('hearts'); return; } }
       if (practice) {  // 연습: 시계 없이 2초를 보여 줌
         for (const n of [2, 1]) { fText.innerHTML = `꽁꽁! <b>${n}</b>`; await c.wait(1000); }
         unfreeze();
@@ -2505,17 +2537,20 @@
     function step(dt) {
       const t = now();
       if (G.frozen) {
-        if (!practice) {
+        if (!practice && !G.ended) {
           const left = G.freezeEnd - t;
           fText.innerHTML = left > 1 ? '꽁꽁! <b>2</b>' : '꽁꽁! <b>1</b>';
           if (left <= 0) unfreeze();
         }
         return;   // 얼어 있는 동안은 얼음도 멈춤 (라운드 시계는 계속)
       }
-      const speed = K.speed * (G.phase === 1 ? 1 : G.phase === 2 ? 1.12 : 1.28) * (SET.reduceMotion ? 0.85 : 1);
+      const speed = K.speeds[G.phase - 1] * speedMul * (G.help ? K.helpSpeed : 1) * (SET.reduceMotion ? 0.85 : 1);
       for (const o of G.objs) {
         if (o.gone) continue;
         if (o.held && t >= o.holdUntil) { o.held = false; o.b.classList.remove('held'); }
+        // 못 잡은 얼음은 녹아서 사라짐 (마지막 1초 깜박)
+        if (!o.held && t >= o.dieAt) { if (o.kind !== 'empty') G.melted++; removeObj(o, 'melt'); continue; }
+        o.b.classList.toggle('melting', o.dieAt - t < 1 && !o.bounce);
       }
       // 레인마다 앞 얼음과 간격을 지켜 추월·겹침이 없게
       for (let lane = 0; lane < 4; lane++) {
@@ -2523,7 +2558,7 @@
         let ahead = null;
         for (const o of list) {
           if (!o.held) {
-            let nx = o.x + o.dir * speed * o.speedMul * dt;
+            let nx = o.x + o.dir * speed * dt;
             if (ahead) nx = o.dir > 0 ? Math.min(nx, ahead.x - S - 26) : Math.max(nx, ahead.x + S + 26);
             o.x = nx;
           }
@@ -2535,46 +2570,62 @@
       for (const o of G.objs) {
         if (o.gone || !o.bounce) continue;
         if (!o.held) {
-          o.x += o.dir * speed * 0.75 * dt;
+          o.x += o.dir * speed * 0.6 * dt;
           if (o.x < 300) { o.x = 300; o.dir = 1; } else if (o.x > W - 300 - S) { o.x = W - 300 - S; o.dir = -1; }
         }
         draw(o);
       }
       G.objs = G.objs.filter(o => !o.gone);
     }
-    // ---- 본판 출현 규칙 ----
-    const entryClear = lane => !G.objs.some(o => !o.gone && o.lane === lane && (LANE_DIR[lane] > 0 ? o.x < S + 60 : o.x > W - 2 * S - 60));
-    const entryX = lane => (LANE_DIR[lane] > 0 ? -S * 0.45 : W - S * 0.55);   // 반쯤 보이며 들어와 기다리는 구간이 없게
+    // ---- 본판 출현 규칙: 아무 레인·아무 가로 위치에서 '뿅', 단 마우스 가까이는 안 됨 ----
+    function findSpot(lanes, { near = null } = {}) {
+      for (let i = 0; i < 40; i++) {
+        const lane = rand(lanes);
+        const x = 70 + Math.random() * (W - 140 - S);
+        if (Math.hypot(x + S / 2 - ptr.x, LANE_Y[lane] - ptr.y) < K.far) continue;
+        if (G.objs.some(o => !o.gone && o.lane === lane && Math.abs(o.x - x) < S + 70)) continue;
+        if (near && Math.abs(x - near) > 700) continue;
+        return { lane, x };
+      }
+      return null;
+    }
     function spawnRules(t) {
       const rem = limit - t;
-      const ph = rem > 40 ? 1 : rem > 20 ? 2 : 3;
+      const ph = Math.max(phaseFrom, rem > limit * 2 / 3 ? 1 : rem > limit / 3 ? 2 : 3);
       if (ph !== G.phase) {
         G.phase = ph;
-        if (ph === 3 && !G.shout) { G.shout = true; const b = banner('별똥별 시간!'); sfx.bell(); c.later(() => b.remove(), 1400); }
+        if (ph === 3 && !G.shout && !goal) { G.shout = true; const b = banner('별똥별 시간!'); sfx.bell(); c.later(() => b.remove(), 1400); }
       }
       const off = clamp(5 - Math.ceil(rem), 0, 5);   // 마지막 5초: 등불 하나씩 꺼짐
       while (G.lampsOff < off) { lamps[G.lampsOff] && lamps[G.lampsOff].classList.add('off'); G.lampsOff++; }
-      if (G.frozen) return;                          // 얼어 있는 동안은 새 얼음도 나오지 않음
-      const stars = G.objs.filter(o => o.kind === 'star' && !o.broken);
-      const empties = G.objs.filter(o => o.kind === 'empty' && !o.trapped);
+      if (G.frozen || G.ended) return;                // 얼어 있는 동안은 새 얼음도 나오지 않음
+      const stars = G.objs.filter(o => o.kind === 'star' && !o.broken && !o.gone);
+      const empties = G.objs.filter(o => o.kind === 'empty' && !o.trapped && !o.gone);
       const wantStars = ph === 3 ? 3 : 2;
       const wantEmpty = ph === 3 ? 2 : (ph === 2 || t >= K.emptyFrom ? 1 : 0);
-      const starLanes = ph === 1 ? [0, 2] : ph === 2 ? [0, 2, 3] : [0, 1, 2, 3];
-      const emptyLanes = ph === 1 ? [1] : ph === 2 ? [1, 3] : [0, 1, 2, 3];
-      const pick = lanes => shuffle(lanes).sort((a, b) => G.objs.filter(o => o.lane === a).length - G.objs.filter(o => o.lane === b).length).find(entryClear);
       if (stars.length < wantStars) {
-        const lane = pick(starLanes);
-        if (lane != null) makeObj('star', lane, entryX(lane), { wave: ph === 2 && lane === 0 && !stars.some(s => s.wave) });
+        const sp = findSpot([0, 1, 2, 3]);
+        if (sp) makeObj('star', sp.lane, sp.x, { pop: true, wave: ph === 2 && sp.lane === 0 && !stars.some(q => q.wave) });
       }
       if (empties.length < wantEmpty) {
-        const lane = pick(emptyLanes);
-        if (lane != null) makeObj('empty', lane, entryX(lane));
+        // 별똥별 시간: 빈 얼음이 별얼음 바로 뒤를 따라감 (같은 레인·같은 속도라 겹치지 않음)
+        let made = false;
+        if (ph === 3) {
+          for (const st of shuffle(stars.slice())) {
+            const x = st.x - st.dir * (S + 30);
+            if (x < 20 || x > W - S - 20) continue;
+            if (G.objs.some(o => o !== st && !o.gone && o.lane === st.lane && Math.abs(o.x - x) < S + 20)) continue;
+            if (Math.hypot(x + S / 2 - ptr.x, LANE_Y[st.lane] - ptr.y) < S) continue;
+            makeObj('empty', st.lane, x, { pop: true }); made = true; break;
+          }
+        }
+        if (!made) { const sp = findSpot([0, 1, 2, 3]); if (sp) makeObj('empty', sp.lane, sp.x, { pop: true }); }
       }
       if (G.rainbowQ && !G.rainbowOn) {
-        const lane = pick([0, 1, 2, 3]);
-        if (lane != null) { G.rainbowQ = 0; G.rainbowOn = true; const r = makeObj('rainbow', lane, entryX(lane)); r.speedMul = 1; const b = banner('무지개별이 지나가요!', { small: true }); c.later(() => b.remove(), 1200); }
+        const sp = findSpot([0, 1, 2, 3]);
+        if (sp) { G.rainbowQ = 0; G.rainbowOn = true; G.rainbows++; makeObj('rainbow', sp.lane, sp.x, { pop: true }); const b = banner('무지개별이 나타났어요!', { small: true }); c.later(() => b.remove(), 1200); }
       }
-      // 무지개별이 그냥 지나가 버리면 다음 기회
+      // 무지개별을 놓치면 다음 기회
       if (G.rainbowOn && !G.objs.some(o => o.kind === 'rainbow' && !o.gone)) G.rainbowOn = false;
     }
 
@@ -2602,9 +2653,9 @@
 
     // ---------- 시계 없는 자유 연습 ----------
     if (endless) {
-      G.phase = 2;
-      clock = makeClock(c, { limit: 0, onTick: (t, dt) => { step(dt); spawnRules(Math.min(t, 15)); } });
-      limit = 60;
+      G.phase = 1;
+      limit = 600;
+      clock = makeClock(c, { limit: 0, onTick: (t, dt) => { step(dt); spawnRules(Math.min(t, 100)); } });
       clock.start();
       const b = banner('연습: 별 얼음만 두 번 톡톡!', { small: true });
       const stopBtn = pill('연습 그만', { x: 1430, y: 860, cls: 'ghost' });
@@ -2618,22 +2669,23 @@
     const timeUp = new Promise(r => { G.end = r; });
     clock = makeClock(c, {
       limit,
-      onTick: (t, dt) => { step(dt); spawnRules(t); tagText(`남은 시간 <b>${Math.ceil(limit - t)}</b>초`); },
-      onEnd: () => { G.ended = true; G.end(); }
+      onTick: (t, dt) => { step(dt); spawnRules(t); if (!G.ended) tagText(`남은 시간 <b>${Math.ceil(limit - t)}</b>초`); },
+      onEnd: () => finish('time')
     });
-    G.phase = limit > 40 ? 1 : limit > 20 ? 2 : 3;
-    // 시작하자마자 화면 안에 별얼음 두 개 (기다림 없음, 서로 다른 높이·가로 위치)
-    makeObj('star', 0, 260 + Math.random() * 200);
-    makeObj('star', 2, 900 + Math.random() * 250, { wave: false });
+    G.phase = Math.max(phaseFrom, 1);
+    // 시작하자마자 화면 안에 별얼음 두 개 (기다림 없음, 서로 다른 높이)
+    const s0 = findSpot([0, 1]); if (s0) makeObj('star', s0.lane, s0.x, { pop: true });
+    const s1 = findSpot([2, 3]); if (s1) makeObj('star', s1.lane, s1.x, { pop: true });
     spawnRules(0);
     clock.start();
     await timeUp;
-    // 0초 뒤 입력 무시 · 남은 얼음 정리
+    clock.stop();
+    // 끝난 뒤 입력 무시 · 남은 얼음 정리
     G.objs.forEach(o => { clearTimeout(o.helpT); removeObj(o); });
-    if (G.frozen) { frost.style.display = 'none'; fText.style.display = 'none'; loco.src = 'sprites/locomotive.png'; }
-    tagText('끝!');
+    if (G.frozen && G.reason !== 'hearts') { frost.style.display = 'none'; fText.style.display = 'none'; loco.src = 'sprites/locomotive.png'; }
+    tagText(G.reason === 'goal' ? '목표 달성!' : G.reason === 'hearts' ? '하트가 없어요' : '끝!');
     clockDispose(clock);
-    return { score: G.score, traps: G.traps, broken: G.broken, help: G.help };
+    return { score: G.score, traps: G.traps, broken: G.broken, help: G.help, melted: G.melted, medal: medalOf(G.score), reason: G.reason };
   }
 
   SCENES.chase = {
@@ -2666,7 +2718,7 @@
       // 기록: 새 이동 표적 기록은 예전 고정 받침 기록(records.ice)과 따로
       const rec = P.records.chase;
       rec.plays++;
-      if (res.help) rec.bestHelp = Math.max(rec.bestHelp || 0, res.score); else rec.best = Math.max(rec.best || 0, res.score);
+      if (res.help) rec.bestHelp = Math.max(rec.bestHelp || 0, res.score); else { rec.best = Math.max(rec.best || 0, res.score); rec.medal = Math.max(rec.medal || 0, res.medal); }
       const firstGame = !P.fest.chase;
       P.fest.chase = true;
       const story = finishStory('star');
@@ -2676,9 +2728,12 @@
       [[300, 180], [1240, 160], [760, 130]].forEach(([x, y], i) => burst('fx/star-firework.png', { x, y, w: 200, h: 205 }, { d: 1100, delay: i * 220 }));
       sfx.fanfare();
       const best = res.help ? `${rec.bestHelp}점 (도움)` : `${rec.best}점`;
+      const MN = FEST.chase.medalNames, MV = FEST.chase.medals;
       const lines = [
         el('div', { class: 'big', text: `구한 별 ${res.score}점` }),
-        el('div', { text: `함정 ${res.traps}번 · 내 최고 ${best}` })];
+        el('div', { class: 'medal-row' }, ...MN.map((n, i) => el('span', { class: 'medal m' + (i + 1) + (res.medal > i ? ' on' : ''), text: `${n} ${MV[i]}` }))),
+        el('div', { text: `함정 ${res.traps}번 · 놓쳐서 녹은 별 ${res.melted}개 · 내 최고 ${best}` })];
+      if (res.medal < 3 && !res.help) lines.push(el('div', { class: 'tip', text: `${MN[res.medal]}까지 ${MV[res.medal] - res.score}점 더!` }));
       if (story) lines.push(el('div', { class: 'stamp-line', html: '<img src="ui/repair-stamp.png" alt=""> 축제 도장 받았어요! 마을이 다시 빛나요' }));
       else if (firstGame) lines.push(el('div', { class: 'stamp-line', text: '얼음별 추격전 완주!' }));
       if (res.score === 0) lines.push(el('div', { class: 'tip', text: '다음엔 노란 별이 든 얼음만 두 번 톡톡!' }));
@@ -2700,15 +2755,16 @@
   const orderAt = n => (n === 0 ? ORDERS[0] : ORDERS[1 + ((n - 1) % 2)]);
   const PIECE_NAME = { gold: '황금 빵가루', raisin: '건포도 빵', burnt: '탄 빵' };
 
-  async function playBread(c, { limit = FEST.bread.limit, cup = false, help: help0 = false, title = '빵비 배달', practice = false } = {}) {
+  async function playBread(c, { limit = FEST.bread.limit, help: help0 = false, title = '빵비 배달', practice = false, goal = null, life = null } = {}) {
     const K = FEST.bread, PS = K.size;
     const G = { del: 0, help: help0, ended: false, pieces: [], order: null, orderN: 0, clean: 0, shower: false, showerEnd: 0, lastNeedAt: 0, nextAt: 0.4, burntCaught: 0, regrabs: 0, delivering: false };
     const tagText = t => showPlayHud(`<b>${title}</b> ${t}`);
     // 무대: 위에서 축제 빵이 터지고, 오른쪽 위 주문표, 아래 바구니
     const bun = spr('sprites/bug-bun.png', { x: 690, y: 150, w: 160, h: 150 }, { cls: practice ? '' : 'sway', alt: '축제 빵' });
     const scoreBox = el('div', { class: 'fest-score', role: 'status' }); ui.appendChild(scoreBox);
-    const setScore = () => { scoreBox.innerHTML = `배달 <b>${G.del}</b>건`; };
+    const setScore = () => { scoreBox.innerHTML = goal ? `배달 <b>${G.del}</b> / ${goal}` : `배달 <b>${G.del}</b>건`; };
     setScore();
+    const hearts = life ? heartsBox(life) : null;
     // 기차와 빵 상자
     const train = el('div', { class: 'bread-train', style: { left: '20px', top: '790px' } });
     train.append(el('img', { src: 'sprites/locomotive.png', alt: '내 기차', class: 'bt-loco' }), el('div', { class: 'bt-stack' }));
@@ -2789,6 +2845,7 @@
         const t = toast(last != null ? '앗, 탄 빵! 한 개 빠졌어요' : '앗, 탄 빵!', { x: clamp(at.x, 260, W - 260), y: 650 });
         c.later(() => t.remove(), 1000);
         sfx.no();
+        if (life) { life.hearts = Math.max(0, life.hearts - 1); hearts.hit(); if (life.hearts <= 0) { G.reason = 'hearts'; G.ended = true; G.end && G.end(); } }
         return;
       }
       // 소나기 중 황금 빵은 아무 빈 칸에나
@@ -2821,6 +2878,7 @@
       newOrder();
       G.lastNeedAt = now();
       G.onDeliver && G.onDeliver();
+      if (goal && G.del >= goal) { G.reason = 'goal'; G.ended = true; G.end && G.end(); }
     }
     let cloud = null;
     function startShower() {
@@ -2889,18 +2947,19 @@
         }
         tagText(`남은 시간 <b>${Math.ceil(limit - t)}</b>초`);
       },
-      onEnd: () => { G.ended = true; G.end(); }
+      onEnd: () => { if (!G.ended) { G.reason = 'time'; G.ended = true; G.end(); } }
     });
     clock.start();
     await timeUp;
+    clock.stop();
     // 0초 뒤 낙하 충돌 무시 · 정리
     G.pieces.forEach(p => { p.done = true; fadeOut(p.e, 250); });
     endShower();
     card.remove();   // 결과 화면에 주문표가 겹치지 않게
-    tagText('끝!');
+    tagText(G.reason === 'goal' ? '목표 달성!' : G.reason === 'hearts' ? '하트가 없어요' : '끝!');
     clockDispose(clock);
     void bun;
-    return { del: G.del, burnt: G.burntCaught, help: G.help, grabs: G.grabs || 0 };
+    return { del: G.del, burnt: G.burntCaught, help: G.help, grabs: G.grabs || 0, reason: G.reason || 'time' };
   }
 
   SCENES.bread = {
@@ -2956,49 +3015,194 @@
     }
   };
 
-  // ---------------- 3. 축제 챔피언컵 (두 종목 완주 뒤) ----------------
-  const cupGoals = r => (r.a ? 1 : 0) + (r.b ? 1 : 0);
-  const cupBetter = (x, y) => !y || cupGoals(x) > cupGoals(y) || (cupGoals(x) === cupGoals(y) && (x.stars > y.stars || (x.stars === y.stars && x.del > y.del)));
+  // ---------------- 3. 축제 챔피언컵: 3단계 결승 (두 종목 완주 뒤) ----------------
+  const CUP_MEDAL = ['도전 중', '동메달', '은메달', '금메달'];
+  const cupBetter = (x, y) => !y || y.medal == null || x.medal > y.medal || (x.medal === y.medal && (x.s1 > y.s1 || (x.s1 === y.s1 && (x.s2 > y.s2 || (x.s2 === y.s2 && x.boss > y.boss)))));
+
+  /** 3단계: 얼음 대왕 — 크게 지그재그로 움직이는 얼음을 limit초 안에 hits번 더블클릭. 빈 얼음 졸개는 레인을 오감 */
+  async function playBoss(c, { limit, hits, life, help = false, title = '챔피언컵 3단계' }) {
+    const K = FEST.cup.s3, CK = FEST.chase, B = K.size, S = CK.size;
+    const G = { hit: 0, ended: false, frozen: false, freezeEnd: 0, guardUntil: 0, reason: 'time', traps: 0 };
+    const tagText = t => showPlayHud(`<b>${title}</b> ${t}`);
+    const hb = heartsBox(life);
+    const hp = el('div', { class: 'boss-hp', role: 'status' }); ui.appendChild(hp);
+    const drawHp = () => { hp.replaceChildren(el('span', { text: '얼음 대왕' }), ...Array.from({ length: hits }, (_, i) => el('i', { class: i < hits - G.hit ? 'on' : 'off' }))); hp.setAttribute('aria-label', `얼음 대왕 남은 ${hits - G.hit}번`); };
+    drawHp();
+    const loco = spr('sprites/locomotive.png', { x: 24, y: 806, w: 156, h: 121 }, { alt: '내 기차' });
+    const frost = el('div', { class: 'frost' + (SET.reduceMotion ? ' still' : '') }); frost.style.display = 'none';
+    const fText = el('div', { class: 'freeze-text', role: 'status' }); fText.style.display = 'none';
+    ui.append(frost, fText);
+    let clock = null;
+    const now = () => (clock ? clock.t : 0);
+    const finish = r => { if (G.ended) return; G.ended = true; G.reason = r; G.end && G.end(); };
+    // 대왕 얼음
+    const boss = el('button', { type: 'button', class: 'ice mover boss-ice', 'aria-label': '얼음 대왕: 왼쪽 두 번' },
+      el('img', { src: 'sprites/ice-star.png', alt: '', draggable: 'false' }), el('img', { class: 'crown', src: 'sprites/crown.png', alt: '', draggable: 'false' }));
+    boss.style.width = B + 'px'; boss.style.height = B + 'px';
+    world.appendChild(boss);
+    const bossImg = boss.querySelector('img');
+    const ang = Math.PI / 4 + Math.random() * Math.PI / 2;
+    const Bo = { x: 736, y: 330, vx: Math.cos(ang) * (Math.random() < 0.5 ? -1 : 1), vy: Math.sin(ang), held: false, holdUntil: 0, lastClick: 0, helpT: 0 };
+    const placeBoss = () => { boss.style.left = Bo.x + 'px'; boss.style.top = Bo.y + 'px'; boss._r = { x: Bo.x, y: Bo.y, w: B, h: B }; };
+    placeBoss();
+    // 졸개 빈 얼음 두 개 (위·아래 레인을 오감)
+    const minions = [0, 3].map((lane, i) => {
+      const b = el('button', { type: 'button', class: 'ice mover empty', 'aria-label': '별 없는 얼음' }, el('img', { src: ART.empty, alt: '', draggable: 'false' }));
+      b.style.width = S + 'px'; b.style.height = S + 'px';
+      world.appendChild(b);
+      const m = { b, lane, x: i ? W - 300 : 200, dir: i ? -1 : 1 };
+      c.on(b, 'click', () => trap(m));
+      return m;
+    });
+    const locked = () => G.ended || G.frozen;
+    c.on(boss, 'click', () => {
+      if (locked()) return;
+      if (help && Bo.held && performance.now() - Bo.lastClick < 2500) { clearTimeout(Bo.helpT); Bo.helpT = setTimeout(() => { if (c.alive()) hitBoss(); }, 300); return; }
+      Bo.lastClick = performance.now();
+      Bo.held = true; Bo.holdUntil = now() + (help ? CK.helpHold : CK.hold);
+      bossImg.src = 'sprites/ice-cracked.png';
+      boss.classList.add('held');
+      sfx.pop();
+    });
+    c.on(boss, 'dblclick', e => { e.preventDefault(); clearTimeout(Bo.helpT); hitBoss(); });
+    function hitBoss() {
+      if (locked()) return;
+      G.hit++;
+      drawHp();
+      const p = center(boss._r);
+      burst('sprites/ice-burst.png', { x: p.x - 130, y: p.y - 113, w: 260, h: 226 }, { d: 480, to: 1.3 });
+      sfx.ok(); sfx.thud();
+      Bo.held = false; boss.classList.remove('held');
+      bossImg.src = G.hit >= hits - 2 ? 'sprites/ice-cracked.png' : 'sprites/ice-star.png';
+      // 맞을 때마다 방향을 바꾸고 빨라짐
+      const a2 = Math.random() * Math.PI * 2;
+      Bo.vx = Math.cos(a2); Bo.vy = Math.sin(a2) * 0.8 + (Math.sin(a2) >= 0 ? 0.2 : -0.2);
+      if (!SET.reduceMotion) anim(boss, [{ transform: 'rotate(0)' }, { transform: 'rotate(-10deg)' }, { transform: 'rotate(8deg)' }, { transform: 'rotate(0)' }], { d: 300 });
+      if (G.hit >= hits) finish('win');
+    }
+    function trap(m) {
+      if (G.ended || G.frozen || now() < G.guardUntil) return;
+      G.traps++;
+      G.frozen = true; G.freezeEnd = now() + CK.freeze;
+      loco.src = ART.frozen; frost.style.display = ''; fText.style.display = '';
+      m.b.classList.add('trapped');
+      sfx.no(); sfx.thud();
+      life.hearts = Math.max(0, life.hearts - 1); hb.hit();
+      if (life.hearts <= 0) { fText.innerHTML = '하트가 없어요!'; finish('hearts'); }
+    }
+    function step(dt) {
+      const t = now();
+      if (G.frozen) {
+        if (G.ended) return;
+        const left = G.freezeEnd - t;
+        fText.innerHTML = left > 1 ? '꽁꽁! <b>2</b>' : '꽁꽁! <b>1</b>';
+        if (left <= 0) {
+          G.frozen = false; G.guardUntil = t + CK.guard;
+          loco.src = 'sprites/locomotive.png'; frost.style.display = 'none'; fText.innerHTML = '출발!';
+          c.later(() => { if (!G.frozen) fText.style.display = 'none'; }, 600);
+          minions.forEach(m => m.b.classList.remove('trapped'));
+        }
+        return;
+      }
+      if (Bo.held && t >= Bo.holdUntil) { Bo.held = false; boss.classList.remove('held'); }
+      const sp = (K.speed + K.speedUp * G.hit) * (help ? CK.helpSpeed : 1) * (SET.reduceMotion ? 0.85 : 1);
+      if (!Bo.held) {
+        Bo.x += Bo.vx * sp * dt; Bo.y += Bo.vy * sp * dt;
+        if (Bo.x < 90) { Bo.x = 90; Bo.vx = Math.abs(Bo.vx); } else if (Bo.x > W - 90 - B) { Bo.x = W - 90 - B; Bo.vx = -Math.abs(Bo.vx); }
+        if (Bo.y < 180) { Bo.y = 180; Bo.vy = Math.abs(Bo.vy); } else if (Bo.y > 800 - B) { Bo.y = 800 - B; Bo.vy = -Math.abs(Bo.vy); }
+        placeBoss();
+      }
+      const ms = CK.speeds[1] * (help ? CK.helpSpeed : 1);
+      for (const m of minions) {
+        m.x += m.dir * ms * dt;
+        if (m.x < 60) { m.x = 60; m.dir = 1; } else if (m.x > W - 60 - S) { m.x = W - 60 - S; m.dir = -1; }
+        m.b.style.left = m.x + 'px'; m.b.style.top = (LANE_Y[m.lane] - S / 2) + 'px';
+      }
+    }
+    const timeUp = new Promise(r => { G.end = r; });
+    clock = makeClock(c, { limit, onTick: (t, dt) => { step(dt); if (!G.ended) tagText(`남은 시간 <b>${Math.ceil(limit - t)}</b>초`); }, onEnd: () => finish('time') });
+    step(0);
+    clock.start();
+    await timeUp;
+    clock.stop();
+    minions.forEach(m => { m.b.disabled = true; fadeOut(m.b, 250); });
+    if (G.reason === 'win') {
+      boss.disabled = true;
+      const p = center(boss._r);
+      [[-160, -140], [40, -180], [-60, 40]].forEach(([dx, dy], i) => burst('fx/star-firework.png', { x: p.x + dx, y: p.y + dy, w: 220, h: 225 }, { d: 1100, delay: i * 180 }));
+      fadeOut(boss, 400);
+      sfx.fanfare();
+    } else boss.disabled = true;
+    if (G.frozen && G.reason !== 'hearts') { frost.style.display = 'none'; fText.style.display = 'none'; }
+    tagText(G.reason === 'win' ? '대왕을 깼어요!' : G.reason === 'hearts' ? '하트가 없어요' : '끝!');
+    clockDispose(clock);
+    return { hits: G.hit, win: G.reason === 'win', reason: G.reason, traps: G.traps };
+  }
+
   SCENES.cup = {
     bg: 'bg/festival.jpg',
-    next: [ART.empty, ART.basket, ART.gold],
+    next: [ART.empty, ART.basket, ART.gold, 'sprites/crown.png', 'sprites/ice-burst.png'],
     async run(c) {
       c.station = 'boss';
       if (!festDone()) { go('festPick'); return; }
       const K = FEST.cup;
-      showPlayHud('<b>챔피언컵</b> 전반 준비');
-      const r1 = await ruleCard(c, { title: `전반 · 얼음별 ${K.chaseLimit}초`, img: ['sprites/ice-star.png', ART.empty], lines: [`목표: 별 ${K.stars}점 + 함정 ${K.traps}번 이하`, '별 얼음만 두 번 톡톡! 빈 얼음은 피하기'], btn: '출발', helpToggle: '천천히 두 번(도움)' });
-      const a = await playChase(c, { limit: K.chaseLimit, cup: true, help: r1.help, title: '챔피언컵 전반' });
-      await c.wait(700);
-      clearStage();
-      // 후반 규칙을 읽는 동안 시계는 멈춰 있음
-      showPlayHud('<b>챔피언컵</b> 후반 준비');
-      const r2 = await ruleCard(c, { title: `후반 · 빵비 ${K.breadLimit}초`, img: [ART.basket, ART.gold, ART.burnt], lines: [`목표: 빵 배달 ${K.deliveries}건`, `전반 결과: 별 ${a.score}점 · 함정 ${a.traps}번`], btn: '출발', helpToggle: '느린 빵(도움)' });
-      const b = await playBread(c, { limit: K.breadLimit, cup: true, help: r2.help, title: '챔피언컵 후반' });
-      await c.wait(600);
-      const run = { a: a.score >= K.stars && a.traps <= K.traps, b: b.del >= K.deliveries, stars: a.score, del: b.del };
-      const helped = a.help || b.help;
+      showPlayHud('<b>챔피언컵</b> 준비');
+      // 시작: 3단계 안내 + 도움(하트 5개, 천천히)
+      const r0 = await ruleCard(c, {
+        title: '축제 챔피언컵 · 3단계 결승',
+        img: ['sprites/ice-star.png', ART.basket, 'sprites/crown.png'],
+        lines: [`① 얼음별 ${K.s1.limit}초: 별 ${K.s1.goal}개`, `② 빵비 ${K.s2.limit}초: 배달 ${K.s2.goal}건`, `③ 얼음 대왕: ${K.s3.limit}초 안에 ${K.s3.hits}번 깨기`, `하트 ${K.hearts}개 · 빈 얼음이나 탄 빵이면 하나씩 줄어요`],
+        btn: '1단계 출발', helpToggle: '도움 (하트 5개 · 천천히)'
+      });
+      const help = r0.help;
+      const life = { hearts: help ? K.helpHearts : K.hearts, max: help ? K.helpHearts : K.hearts };
+      const run = { medal: 0, s1: 0, s2: 0, boss: 0 };
+      let miss = '';
+      // ① 얼음별
+      const a = await playChase(c, { limit: K.s1.limit, goal: K.s1.goal, life, help, speedMul: K.s1.speedMul, phaseFrom: 2, title: '챔피언컵 1단계' });
+      run.s1 = a.score;
+      if (a.score >= K.s1.goal) run.medal = 1;
+      else miss = a.reason === 'hearts' ? '빈 얼음을 피하면 1단계 통과!' : `다음엔 별 ${K.s1.goal - a.score}개 더!`;
+      await c.wait(900);
+      if (run.medal === 1) {
+        clearStage();
+        showPlayHud('<b>챔피언컵</b> 2단계 준비');
+        await ruleCard(c, { title: `1단계 통과! · ② 빵비 ${K.s2.limit}초`, img: [ART.basket, ART.gold, ART.burnt], lines: [`배달 ${K.s2.goal}건 · 탄 빵을 받으면 하트가 줄어요`, `남은 하트 ${life.hearts}개`], btn: '2단계 출발' });
+        const b = await playBread(c, { limit: K.s2.limit, goal: K.s2.goal, life, help, title: '챔피언컵 2단계' });
+        run.s2 = b.del;
+        if (b.del >= K.s2.goal) run.medal = 2;
+        else miss = b.reason === 'hearts' ? '탄 빵을 피하면 2단계 통과!' : `다음엔 빵 ${K.s2.goal - b.del}건 더!`;
+        await c.wait(900);
+      }
+      if (run.medal === 2) {
+        clearStage();
+        showPlayHud('<b>챔피언컵</b> 3단계 준비');
+        await ruleCard(c, { title: '2단계 통과! · ③ 얼음 대왕', img: ['sprites/crown.png', 'sprites/ice-star.png', ART.empty], lines: [`${K.s3.limit}초 안에 대왕 얼음을 ${K.s3.hits}번 두 번 톡톡!`, '맞을 때마다 더 빨라져요 · 빈 얼음 졸개는 피하기', `남은 하트 ${life.hearts}개`], btn: '대왕에게 출발' });
+        const d = await playBoss(c, { limit: K.s3.limit, hits: K.s3.hits, life, help });
+        run.boss = d.hits;
+        if (d.win) run.medal = 3;
+        else miss = d.reason === 'hearts' ? '졸개를 피하면 금메달!' : `대왕 얼음 ${K.s3.hits - d.hits}번 더!`;
+        await c.wait(d.win ? 1600 : 900);
+      }
+      // 기록 (기본·도움 따로) · 보상은 한 번씩
       const rec = P.records.cup;
       rec.plays++;
-      if (helped) { if (cupBetter(run, rec.bestHelp)) rec.bestHelp = run; } else if (cupBetter(run, rec.best)) rec.best = run;
-      if (run.a) P.fest.badgeA = true;
-      if (run.b) P.fest.badgeB = true;
-      const newGold = run.a && run.b && !P.fest.gold;
-      if (run.a && run.b) P.fest.gold = true;   // 금깃발은 한 번만 (반복해도 복제 없음)
+      if (help) { if (cupBetter(run, rec.bestHelp)) rec.bestHelp = run; } else if (cupBetter(run, rec.best)) rec.best = run;
+      if (run.medal >= 1) P.fest.badgeA = true;
+      if (run.medal >= 2) P.fest.badgeB = true;
+      const newGold = run.medal === 3 && !help && !P.fest.gold;
+      if (run.medal === 3 && !help) P.fest.gold = true;   // 금깃발은 도움 없이 금메달일 때 한 번만
       save();
       sfx.fanfare();
-      // 아깝게 놓친 한 가지만
-      let miss = '';
-      if (!run.a) miss = a.score < K.stars ? `다음엔 별 ${K.stars - a.score}점 더!` : `다음엔 빈 얼음을 피해 함정 ${a.traps - K.traps}번 줄이기!`;
-      else if (!run.b) miss = b.burnt ? `다음엔 탄 빵을 피해 ${K.deliveries - b.del}건 더!` : `다음엔 빵 ${K.deliveries - b.del}건 더!`;
-      const badge = (on, img, name) => el('div', { class: 'cup-badge' + (on ? ' on' : '') }, el('img', { src: img, alt: '' }), el('span', { text: on ? `${name} 배지!` : name }));
+      const medalImg = ['', 'sprites/ice-star.png', ART.basket, 'sprites/crown.png'];
       const lines = [
-        el('div', { class: 'big', text: run.a && run.b ? '금깃발!' : '챔피언컵 끝!' }),
-        el('div', { text: `전반 별 ${a.score}점 · 함정 ${a.traps}번 / 후반 배달 ${b.del}건` }),
-        el('div', { class: 'cup-badges' }, badge(run.a, 'sprites/ice-star.png', '얼음별'), badge(run.b, ART.basket, '빵비'))];
+        el('div', { class: 'big', text: run.medal ? `${CUP_MEDAL[run.medal]}!` : '챔피언컵 끝!' }),
+        el('div', { class: 'cup-badges' }, ...[1, 2, 3].map(i => el('div', { class: 'cup-badge' + (run.medal >= i ? ' on' : '') }, el('img', { src: medalImg[i], alt: '' }), el('span', { text: `${i}단계 ${CUP_MEDAL[i].replace('메달', '')}` })))),
+        el('div', { text: `별 ${run.s1}개 · 배달 ${run.s2}건 · 대왕 ${run.boss}/${K.s3.hits} · 남은 하트 ${life.hearts}${help ? ' (도움)' : ''}` })];
       if (newGold) lines.push(el('div', { class: 'stamp-line', text: '내 기차에 금깃발이 달렸어요!' }));
+      else if (run.medal === 3 && help) lines.push(el('div', { class: 'tip', text: '도움 없이 금메달이면 금깃발!' }));
       if (miss) lines.push(el('div', { class: 'tip', text: miss }));
-      const ch = await resultBox(c, { lines, main: P.fest.gold ? { id: 'again', text: '내 기록 깨기', icon: 'ui/flag.png' } : { id: 'again', text: '한 번 더', icon: 'ui/flag.png' }, more: [{ id: 'pick', text: '축제 도전' }, { id: 'map', text: '지도로' }] });
+      const ch = await resultBox(c, { lines, main: P.fest.gold ? { id: 'again', text: '내 기록 깨기', icon: 'ui/flag.png' } : { id: 'again', text: '다시 도전', icon: 'ui/flag.png' }, more: [{ id: 'pick', text: '축제 도전' }, { id: 'map', text: '지도로' }] });
       go(ch === 'again' ? 'cup' : ch === 'pick' ? 'festPick' : 'map');
     }
   };
@@ -3012,7 +3216,7 @@
       showPlayHud('<b>축제 광장</b> 축제 도전');
       banner('축제 도전! 하나를 골라요', { small: true });
       const ch = P.records.chase, br = P.records.bread, cu = P.records.cup;
-      const cupRec = cu.best ? `목표 ${cupGoals(cu.best)}/2 · 별 ${cu.best.stars} · 배달 ${cu.best.del}` : cu.bestHelp ? `도움 목표 ${cupGoals(cu.bestHelp)}/2` : '첫 도전';
+      const cupRec = cu.best && cu.best.medal != null ? `내 최고 ${CUP_MEDAL[cu.best.medal]}` : cu.bestHelp && cu.bestHelp.medal != null ? `도움 ${CUP_MEDAL[cu.bestHelp.medal]}` : '첫 도전';
       const open = festDone();
       const nextId = P.fest.chase && !P.fest.bread ? 'bread' : P.fest.bread && !P.fest.chase ? 'chase' : open && !cu.plays ? 'cup' : null;
       const mk = (x, id, img, name, act, rec, isOpen, hint) => {
@@ -3022,9 +3226,9 @@
         ui.appendChild(b);
         return b;
       };
-      const b1 = mk(400, 'chase', 'sprites/ice-star.png', '얼음별 추격전', '왼쪽 두 번 · 60초', P.fest.chase ? `내 최고 ${ch.best}점` : '첫 도전', true, '');
+      const b1 = mk(400, 'chase', 'sprites/ice-star.png', '얼음별 추격전', '왼쪽 두 번 · 60초', P.fest.chase ? `내 최고 ${ch.best}점${ch.medal ? ' · ' + FEST.chase.medalNames[ch.medal - 1] : ''}` : '첫 도전', true, '');
       const b2 = mk(836, 'bread', ART.basket, '빵비 배달', '바구니 끌기 · 45초', P.fest.bread ? `내 최고 ${br.best}건` : '첫 도전', true, '');
-      const b3 = mk(1272, 'cup', 'ui/flag.png', '축제 챔피언컵', '30초 + 30초', P.fest.gold ? `금깃발 · ${cupRec}` : cupRec, open, '두 종목 마치면 열림');
+      const b3 = mk(1272, 'cup', 'ui/flag.png', '축제 챔피언컵', '3단계 결승 · 하트 3개', P.fest.gold ? `금깃발 · ${cupRec}` : cupRec, open, '두 종목 마치면 열림');
       if (P.fest.gold) b3.querySelector('img').classList.add('gold-tint');
       const mapB = pill('지도로', { x: 836, y: 800, cls: 'ghost', icon: 'ui/flag.png' });
       let story = null;
@@ -3415,8 +3619,8 @@
       `옮기기 조작: 끌기 ${S.del.drag} · 클릭해서 옮기기 ${S.del.click}`,
       `힌트 손 그림: ${hints}`,
       `마우스 기술(기본 코스) — 왼쪽 두 번: 혼자 ${S.skill.dbl.self} · 도움 ${S.skill.dbl.help} / 오른쪽: 혼자 ${S.skill.right.self} · 도움 ${S.skill.right.help} / 휠: 혼자 ${S.skill.wheel.self} · 도움 ${S.skill.wheel.help} / 끌어 놓기: 혼자 ${S.skill.drag.self} · 클릭 대체 ${S.skill.drag.help}`,
-      `얼음별 추격전: ${P.records.chase.plays}판 · 최고 ${P.records.chase.best}점${P.records.chase.bestHelp ? ` · 도움 최고 ${P.records.chase.bestHelp}점` : ''} / 빵비 배달: ${P.records.bread.plays}판 · 최고 ${P.records.bread.best}건${P.records.bread.bestHelp ? ` · 도움 최고 ${P.records.bread.bestHelp}건` : ''}`,
-      `챔피언컵: ${P.fest.chase && P.fest.bread ? '열림' : '잠김'} · ${P.records.cup.plays}판${P.records.cup.best ? ` · 최고 목표 ${(P.records.cup.best.a ? 1 : 0) + (P.records.cup.best.b ? 1 : 0)}/2 (별 ${P.records.cup.best.stars}·배달 ${P.records.cup.best.del})` : ''}${P.records.cup.bestHelp ? ' · 도움 기록 있음' : ''}${P.fest.gold ? ' · 금깃발' : ''}`,
+      `얼음별 추격전: ${P.records.chase.plays}판 · 최고 ${P.records.chase.best}점${P.records.chase.medal ? ` (${FEST.chase.medalNames[P.records.chase.medal - 1]})` : ''}${P.records.chase.bestHelp ? ` · 도움 최고 ${P.records.chase.bestHelp}점` : ''} / 빵비 배달: ${P.records.bread.plays}판 · 최고 ${P.records.bread.best}건${P.records.bread.bestHelp ? ` · 도움 최고 ${P.records.bread.bestHelp}건` : ''}`,
+      `챔피언컵: ${P.fest.chase && P.fest.bread ? '열림' : '잠김'} · ${P.records.cup.plays}판${P.records.cup.best && P.records.cup.best.medal != null ? ` · 최고 ${['메달 없음', '동메달', '은메달', '금메달'][P.records.cup.best.medal]} (별 ${P.records.cup.best.s1}·배달 ${P.records.cup.best.s2}·대왕 ${P.records.cup.best.boss})` : ''}${P.records.cup.bestHelp && P.records.cup.bestHelp.medal != null ? ` · 도움 최고 ${['메달 없음', '동메달', '은메달', '금메달'][P.records.cup.bestHelp.medal]}` : ''}${P.fest.gold ? ' · 금깃발' : ''}`,
       ...(P.records.ice.plays ? [`(예전 고정 받침 얼음별 축제: ${P.records.ice.plays}판 · 최고 ${P.records.ice.best}개 — 새 기록과 따로)`] : []),
       ...(P.ending === 'crumb' ? ['(예전 축제 연출로 빵가루 눈을 고름 — 빵비 배달 완주와 별개)'] : []),
       `왕관 도둑: ${P.records.thief.plays}판${P.records.thief.best != null ? ` · 최단 ${fmtTime(P.records.thief.best)}` : ''}${P.records.thief.bestHelp != null ? ` · 도움 완주 ${fmtTime(P.records.thief.bestHelp)}` : ''} / 번개 정비소: ${P.records.turbo.plays}판 · 최고 ${P.records.turbo.best}건${P.records.turbo.bestHelp ? ` · 도움 ${P.records.turbo.bestHelp}건` : ''}`,
