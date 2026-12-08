@@ -611,3 +611,66 @@ html.reduce .hopper, html.reduce .badge.first, html.reduce .lantern, html.reduce
 .safe:focus-visible { outline: 6px solid #fff; }
 html.reduce .pair-glow, html.reduce .mouse-wrap svg, html.reduce .tw.thief img { animation: none !important; }
 #ui > .result-pop, #ui > .star-count, #ui > .plate-sub, #ui > .caught-row, #ui > .mouse-wrap { pointer-events: none; }
+
+/* ---------- 축제 결승: 얼음별 추격전 · 빵비 배달 · 챔피언컵 ---------- */
+.ice.mover { border-radius: 26px; transition: none; touch-action: manipulation; }
+.ice.mover.held { filter: drop-shadow(0 0 14px #fff6b0); }
+.ice.mover.empty img { opacity: .96; }
+.ice.mover.trapped { filter: drop-shadow(0 0 16px #8fd8ff) brightness(1.1); }
+.ice-tag { position: absolute; left: 50%; top: -42px; translate: -50% 0; white-space: nowrap; font-size: 24px; padding: 2px 12px 4px; border-radius: 12px; background: #1f3a4c; color: #fff; pointer-events: none; }
+.fest-score { position: absolute; left: 236px; top: 22px; padding: 8px 26px 10px; border-radius: 16px; background: #1f3a4c; color: #fff; font-size: 40px; pointer-events: none; z-index: 21; }
+.fest-score b { font-weight: normal; color: #ffd36b; }
+.edge-lamp { pointer-events: none; transition: filter .3s, opacity .3s; filter: drop-shadow(0 0 12px #ffd36b); }
+.edge-lamp.off { filter: grayscale(1) brightness(.55); opacity: .7; }
+.frost { position: absolute; inset: 0; z-index: 30; pointer-events: none; box-shadow: inset 0 0 0 18px rgba(220, 245, 255, .85), inset 0 0 120px 60px rgba(170, 225, 255, .75); animation: frostPulse 1s ease-in-out infinite alternate; }
+.frost.still { animation: none; }
+@keyframes frostPulse { from { opacity: .75; } to { opacity: 1; } }
+.freeze-text { position: absolute; left: 836px; top: 470px; transform: translate(-50%, -50%); z-index: 31; pointer-events: none; padding: 18px 54px 24px; border-radius: 30px; background: rgba(235, 250, 255, .95); border: 8px solid #8fd8ff; color: #1f5f8a; font-size: 72px; white-space: nowrap; }
+.freeze-text b { font-weight: normal; color: #e0503a; }
+.order-card { position: absolute; left: 1250px; top: 110px; width: 400px; padding: 12px 16px 16px; border-radius: 24px; background: #fffaf0; border: 6px solid #e8b45a; z-index: 20; pointer-events: none; box-shadow: 0 8px 0 rgba(0,0,0,.18); }
+.order-card .ot { font-size: 30px; text-align: center; color: #8a5a2a; margin-bottom: 6px; }
+.order-card .oslots { display: flex; gap: 12px; justify-content: center; }
+.oslot { position: relative; width: 110px; height: 110px; border-radius: 18px; background: #f1e4cc; border: 4px dashed #c9a66b; display: grid; place-items: center; }
+.oslot img { width: 92px; height: 92px; object-fit: contain; opacity: .45; filter: grayscale(.3); }
+.oslot.on { background: #e6fff1; border: 4px solid #2f9f6f; }
+.oslot.on img { opacity: 1; filter: none; }
+.oslot i { position: absolute; right: -10px; top: -14px; width: 46px; height: 46px; border-radius: 50%; background: #2f9f6f; color: #fff; font-style: normal; font-size: 32px; display: grid; place-items: center; }
+.catch-basket { position: absolute; width: 230px; height: 192px; cursor: grab; touch-action: none; z-index: 8; }
+.catch-basket img { width: 100%; height: 100%; pointer-events: none; display: block; }
+.catch-basket.grabbed { cursor: grabbing; filter: drop-shadow(0 0 14px #ffe08a); }
+.catch-basket:focus-visible { outline: 6px solid var(--gold); outline-offset: 4px; border-radius: 30px; }
+.piece { pointer-events: none; z-index: 7; }
+.bread-train { position: absolute; display: flex; align-items: flex-end; gap: 4px; pointer-events: none; }
+.bread-train .bt-loco { width: 150px; height: 116px; }
+.bt-stack { display: flex; flex-wrap: wrap-reverse; width: 140px; gap: 4px; align-content: flex-start; }
+.bread-box { width: 42px; height: 42px; border-radius: 8px; background: #d99a4e; border: 3px solid #8a5a2a; display: grid; place-items: center; }
+.bread-box img { width: 34px; height: 34px; }
+.rule-card { position: absolute; left: 836px; top: 330px; transform: translate(-50%, -50%); z-index: 22; width: 860px; padding: 26px 40px 30px; border-radius: 30px; background: #fffaf0; border: 8px solid var(--gold); text-align: center; color: var(--ink); box-shadow: 0 12px 0 rgba(0,0,0,.2); }
+.rule-card .rt { font-size: 56px; color: var(--coral); }
+.rule-card .rimgs { display: flex; justify-content: center; gap: 22px; margin: 12px 0; }
+.rule-card .rimgs img { width: 130px; height: 130px; object-fit: contain; }
+.rule-card .rl { font-size: 36px; margin-top: 6px; }
+.rule-mini { position: absolute; left: 836px; top: 250px; transform: translateX(-50%); z-index: 20; padding: 14px 30px; border-radius: 24px; background: rgba(255,250,240,.95); border: 6px solid #e8b45a; font-size: 34px; color: var(--ink); pointer-events: none; }
+.rule-mini img { width: 64px; height: 64px; object-fit: contain; vertical-align: middle; }
+.fest-result { top: 290px; min-width: 760px; }
+.fest-result .stamp-line { margin-top: 10px; font-size: 32px; color: #1f6b5b; }
+.fest-result .stamp-line img { height: 56px; vertical-align: middle; }
+.fest-result .tip { margin-top: 8px; font-size: 32px; color: #b0503a; }
+.cup-badges { display: flex; gap: 30px; justify-content: center; margin-top: 12px; }
+.cup-badge { display: flex; flex-direction: column; align-items: center; font-size: 28px; color: #9a8577; filter: grayscale(1); opacity: .6; }
+.cup-badge img { width: 90px; height: 90px; object-fit: contain; }
+.cup-badge.on { filter: none; opacity: 1; color: #1f6b5b; }
+.gold-tint { filter: sepia(1) saturate(4.5) hue-rotate(2deg) brightness(1.08) drop-shadow(0 0 8px #ffd36b); }
+.fest-card { overflow: visible; }
+.next-flag { position: absolute; right: -26px; top: -40px; display: flex; align-items: center; gap: 4px; padding: 4px 14px 6px 6px; border-radius: 16px; background: #e0503a; color: #fff; font-size: 26px; transform: rotate(6deg); pointer-events: none; }
+.next-flag img { width: 44px; height: 46px; }
+#ui > .fest-score, #ui > .order-card, #ui > .rule-mini, #ui > .freeze-text, #ui > .frost { pointer-events: none; }
+
+/* ---------- 선생님 번호 · 테스트 ---------- */
+#teacher .pin-input { font: 40px/1 'Malgun Gothic', sans-serif; letter-spacing: 14px; width: 220px; padding: 10px 16px; margin-top: 12px; border: 3px solid var(--mint-dark); border-radius: 12px; text-align: center; }
+#teacher .pin-msg { min-height: 26px; margin-top: 8px; color: #c0392b; }
+#teacher .test-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+#teacher .test-row .tname { width: 130px; font-weight: bold; }
+#teacher button:disabled { opacity: .45; cursor: not-allowed; }
+#testChip { top: auto; bottom: 16px; right: 20px; height: 56px; font-size: 22px; background: #c0392b; }
+#testChip[hidden] { display: none; }
