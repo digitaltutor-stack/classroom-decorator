@@ -1,10 +1,48 @@
-# 자동 플레이 검사 결과 (2026-12-08, 축제 결승전판)
+# 검사 결과 (2026-12-08, 배경음악 · 축제 결승전판)
 
 기준 소스: 배포 중인 `classroom-decorator/two-hands/` (커밋 f9733df). Chromium(Playwright)에서 **실제 마우스 이벤트**(click, 시스템 dblclick, 누른 채 끌기)와 키보드로 플레이했습니다.
 
 - 축제 결승전 검사: 일반 모드 55개, 움직임 줄이기 모드 55개 통과
 - 기존 기본 코스·비밀 차고 회귀 검사: 36개 통과
 - 실패 0건, 페이지 오류·처리 안 된 Promise 오류 0건
+
+## 배경음악 검사 (2026-12-08)
+
+**배포 주소에서 실제 클릭으로 확인** (Claude 앱 안 브라우저, 크롬 계열, 커밋 ce9f4b9)
+- 지도 제목을 처음 클릭 → 지도 BGM 재생 (`01_festival_map.ogg` 200 응답 744KB 0.3초, `02_mission_play.ogg` 200 응답 916KB 0.3초 미리 받음)
+- 빵집 들어감 → 미션 BGM으로 전환 / 포도 상자 끌기 + '포도' 입력 → 정답 효과음 6개 울림, 주문이 바뀌어도 음악 새로 시작 0번
+- '← 지도' → 지도 BGM으로 복귀 / '소리' 끄기 → 빵집 들어가도 조용 / 다시 켜기 → 미션 BGM 재생
+- 새 버전에서 생긴 콘솔 오류 0건
+
+**자동 검사** (Chromium, 자동재생 제한 켬: `--autoplay-policy=user-gesture-required`) — 25개 통과
+
+- PASS 첫 화면 클릭 전: 소리 장치 없음, 기본 소리 켜짐, 배경음악 17% · {'want': 'map', 'kind': None, 'playing': False, 'mode': 'buffer', 'ext': None, 'ctx': None, 'starts': 0, 'fails': 0, 'unlocked': False, 'sound': True, 'vol': 0.17, 'loaded': []}
+- PASS 클릭 전에는 음원도 내려받지 않음
+- PASS 첫 클릭 뒤 지도 BGM(01_festival_map.ogg) 재생 · {'want': 'map', 'kind': 'map', 'playing': True, 'mode': 'buffer', 'ext': '.ogg', 'ctx': 'running', 'starts': 1, 'fails': 0, 'unlocked': True, 'sound': True, 'vol': 0.17, 'loaded': ['map', 'play']}
+- PASS 재생 중인 배경음악 1개
+- PASS 지도 음악 전체 길이 73.85초를 끊김 없이 반복(Web Audio 버퍼 반복) · {'dur': 73.84614512471656, 'loop': True, 'ls': 0, 'le': 0}
+- PASS 미션 음악도 미리 받아 둠 (들어갈 때 바로 재생)
+- PASS 출발역 들어가면 미션 BGM(02_mission_play)으로 전환, 동시에 1개만 · {'want': 'play', 'kind': 'play', 'playing': True, 'mode': 'buffer', 'ext': '.ogg', 'ctx': 'running', 'starts': 2, 'fails': 0, 'unlocked': True, 'sound': True, 'vol': 0.17, 'loaded': ['map', 'play']}
+- PASS 지도 음악이 0.5초 줄어든 뒤 미션 음악 시작 (겹침 0.000초)
+- PASS 정답·도장 효과음 그대로 울림 (효과음 5개)
+- PASS ①→② 문제가 바뀌어도 미션 음악은 이어서 재생 (새로 시작 0번)
+- PASS 출발역 완주 → 지도 BGM으로 복귀 (지난 위치 4.2초부터 이어서)
+- PASS 지도↔미션 5번 빠르게 왕복: 재생 중 배경음악 1개, 두 곡 겹침 없음 (최대 겹침 0.000초)
+- PASS 소리 끄기: 배경음악 0.5초 줄이고 멈춤
+- PASS 꺼진 채 다른 미션에 들어가 눌러도 배경음악·효과음 모두 조용
+- PASS 같은 탭 새로고침해도 음소거 유지
+- PASS 소리 켜기: 지금 화면(지도) 음악이 다시 재생
+- PASS 탭을 벗어나면 소리 멈춤(suspended), 돌아오면 다시(running)
+- PASS 축제 광장 얼음별 추격전: 미션 음악
+- PASS 얼음별 본판 화면 속도: 음악 켬 60fps(최장 17ms) / 끔 60fps(최장 17ms)
+- PASS 얼음별 → 빵비로 옮겨도 미션 음악 이어서 (중간 음소거 버튼 재시작 1번 외 새로 시작 없음)
+- PASS 비밀 차고: 미션 음악
+- PASS 내 기차표(지도에서 보는 화면): 지도 음악
+- PASS 음원 파일 200 응답 (ogg 두 개)
+- PASS 파일로 직접 열기(file://): 내려받기가 막혀 <audio> 반복 재생으로 대신 · {'want': 'map', 'kind': 'map', 'playing': True, 'mode': 'element', 'ext': None, 'ctx': 'running', 'starts': 1, 'fails': 0, 'unlocked': True, 'sound': True, 'vol': 0.17, 'loaded': []}
+- PASS file://에서도 미션 음악으로 전환, 게임 정상
+
+**한계**: 소리가 실제로 귀에 어떻게 들리는지(크기 균형, 반복 이음새)는 사람이 듣고 판단해야 합니다. 검사는 재생 상태·반복 설정·겹침 시간·효과음 발생 수를 확인한 것입니다. 두 음원은 끝과 처음 소리가 이어지게 만들어져 있고(끝부분 무음 없음), 웹 주소에서는 Web Audio 버퍼 반복이라 이음새 틈이 생기지 않습니다.
 
 ## 선생님 번호 · 테스트 바로 가기 (34개 통과)
 
