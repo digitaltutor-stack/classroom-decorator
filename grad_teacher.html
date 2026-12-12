@@ -543,6 +543,8 @@ const CINE = {
   frame(){ const t = AC.currentTime; noise(t, .03, .22, "bandpass", 3200); tone(1800, t, .03, "square", .03); },
   curtain(){ const t = AC.currentTime; noise(t, 1.4, .18, "lowpass", 900); },
   flash(){ const t = AC.currentTime; noise(t, .5, .5, "highpass", 3500); tone(2093, t + .02, .8, "triangle", .14); },
+  cannon(){ const t = AC.currentTime; noise(t, .25, .6, "lowpass", 1800); noise(t + .02, .9, .22, "highpass", 5000);
+    for (let i = 0; i < 18; i++) tone(2400 + Math.random() * 2600, t + .15 + Math.random() * .9, .12, "sine", .03); },
   applause(dur){
     const t0 = AC.currentTime + .3;
     for (let i = 0; i < dur * 70; i++) noise(t0 + Math.random() * dur, .05, (.08 + Math.random() * .12) * (1 - .5 * Math.random()), "bandpass", 1200 + Math.random() * 2600);
@@ -745,7 +747,59 @@ function drawStage(t){
   curtainsS(stMode === "idle" ? 0 : eOut(pr(t, reveal + .3, reveal + 1.6)));
   sx.fillStyle = "#020203";
   for (let i = 0; i < 26; i++) { const x = i * 78 + (i % 2) * 30; sx.beginPath(); sx.ellipse(x, STH + 18, 44, 70, 0, 0, 7); sx.fill(); sx.beginPath(); sx.arc(x, STH - 62, 26, 0, 7); sx.fill(); }
+  if (stMode === "run" && p > 0) goldRain(p);
   sx.restore();
+}
+
+/* 황금가루·꽃가루 */
+const GOLDS = ["#ffe39a", "#f3c45a", "#fff6da", "#d79c35", "#ffd36b"], PETALS = ["#fff3d6", "#f7c6c9", "#e94b5a", "#ffd36b", "#ffffff"];
+function sparkleS(x, y, r, a){
+  sx.save(); sx.globalCompositeOperation = "lighter"; sx.fillStyle = `rgba(255,246,215,${a})`;
+  sx.beginPath(); sx.moveTo(x - r, y); sx.quadraticCurveTo(x, y, x, y - r); sx.quadraticCurveTo(x, y, x + r, y);
+  sx.quadraticCurveTo(x, y, x, y + r); sx.quadraticCurveTo(x, y, x - r, y); sx.fill(); sx.restore();
+}
+function goldRain(p){
+  // ① 양쪽 아래에서 팡! 쏘아 올리는 축포 (두 번)
+  for (const [shot, at] of [[0, .3], [1, 1.6]]) {
+    const age0 = p - at; if (age0 < 0) continue;
+    for (const side of [-1, 1]) {
+      const ox = side < 0 ? 230 : STW - 230;
+      for (let i = 0; i < 150; i++) {
+        const sd = i * 7.3 + side * 31 + shot * 517, age = age0 - hr(sd) * .12; if (age < 0) continue;
+        const ang = -Math.PI / 2 - side * (.08 + hr(sd + 1) * .62), v = 1500 + hr(sd + 2) * 1300;
+        const dr = (1 - Math.exp(-age * 1.6)) / 1.6;
+        const x = ox + Math.cos(ang) * v * dr + Math.sin(age * 2.4 + i) * 45 * Math.min(age, 2);
+        const y = STH - 40 + Math.sin(ang) * v * dr + 120 * age * age;
+        if (y > STH + 30 || age > 9) continue;
+        const petal = hr(sd + 3) < .35, c = petal ? PETALS[i % PETALS.length] : GOLDS[i % GOLDS.length], w = petal ? 16 : 12 + hr(sd + 4) * 8;
+        sx.save(); sx.translate(x, y); sx.rotate(age * (3 + hr(sd + 5) * 5) + i); sx.scale(1, Math.cos(age * (6 + hr(sd + 6) * 5) + i));
+        sx.fillStyle = c;
+        if (petal) { sx.beginPath(); sx.ellipse(0, 0, w * .6, w * .36, 0, 0, 7); sx.fill(); }
+        else sx.fillRect(-w / 2, -3.5, w, 7);
+        sx.restore();
+      }
+    }
+  }
+  // ② 위에서 계속 내리는 황금가루와 꽃잎
+  const fa = cl((p - .5) / 1.2);
+  if (fa > 0) {
+    for (let i = 0; i < 220; i++) {
+      const sp = 60 + hr(i) * 140, y = (hr(i + .3) * 1300 + sp * p) % 1260 - 120;
+      const x = hr(i + .7) * STW + Math.sin(p * (.8 + hr(i)) + i) * 40;
+      const petal = i % 6 === 0, s = petal ? 14 + hr(i + .9) * 6 : 3 + hr(i + .9) * 7;
+      sx.save(); sx.translate(x, y); sx.rotate(p * (hr(i) - .5) * 5 + i); sx.scale(1, petal ? Math.cos(p * 2.5 + i) : 1);
+      sx.globalAlpha = fa * (.45 + .55 * Math.abs(Math.sin(p * 3 + i)));
+      sx.fillStyle = petal ? PETALS[i % PETALS.length] : GOLDS[i % GOLDS.length];
+      if (petal) { sx.beginPath(); sx.ellipse(0, 0, s * .6, s * .36, 0, 0, 7); sx.fill(); } else sx.fillRect(-s / 2, -s / 4, s, s / 2);
+      sx.restore();
+    }
+    sx.globalAlpha = 1;
+  }
+  // ③ 반짝임
+  for (let i = 0; i < 14; i++) {
+    const ph = (p * .8 + hr(i * 9)) % 1.4;
+    if (ph < .45) sparkleS(SCR.x + 120 + hr(i * 7) * (SCR.w - 240), SCR.y + 120 + hr(i * 3) * (SCR.h - 240), 18 + hr(i) * 22, Math.sin(ph / .45 * Math.PI) * .9);
+  }
 }
 
 function stageCues(t){                // 장면에 맞춰 효과음
@@ -758,6 +812,8 @@ function stageCues(t){                // 장면에 맞춰 효과음
   cue("flash", T_ROLL + T_ZOOM, () => { CINE.flash(); SFX.boom(1); });
   cue("fan", T_ROLL + T_ZOOM + .25, () => { SFX.fanfare(); CINE.applause(4); });
   cue("cur", T_ROLL + T_ZOOM + .3, () => CINE.curtain());
+  cue("can1", T_ROLL + T_ZOOM + .3, () => CINE.cannon());
+  cue("can2", T_ROLL + T_ZOOM + 1.6, () => CINE.cannon());
 }
 function stageLoop(){
   const t = (performance.now() - stStart) / 1000;
