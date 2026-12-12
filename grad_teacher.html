@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>졸업영상 시상식 - 선생님</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&family=Black+Han+Sans&family=Noto+Serif+KR:wght@600;900&display=swap" rel="stylesheet">
 <style>
   :root{
     --bg:#fff7e8; --ink:#111a35; --sub:#6b6f80; --card:#fff; --line:#e9dfc8;
@@ -75,6 +75,9 @@
   /* 발표 화면 */
   #stage{position:fixed; inset:0; background:var(--navy); color:#fff; display:none; flex-direction:column; align-items:center; justify-content:center; z-index:10; padding:30px; overflow:hidden; text-align:center}
   #stage.show{display:flex}
+  #stage.cine{padding:0; background:#000}
+  #stage.cine::before, #stage.cine::after{display:none}
+  #scv{width:min(100vw, calc(100vh * 16 / 9)); height:auto; aspect-ratio:16/9; display:block}
   #stage > *{position:relative; z-index:2}
   #stage h1{font-family:"Jua",sans-serif; font-weight:400; font-size:44px; margin:0 0 24px}
   #stage .slogo{width:200px; height:200px; margin-bottom:8px; background:var(--logo) center/contain no-repeat}
@@ -508,56 +511,282 @@ function setBgm(on){
 }
 document.getElementById("bgm").onclick = () => setBgm(!bgmOn);
 
-/* ── 발표 화면: 1위만 공개 (호들갑 연출) ── */
-let stageRows = [], running = false;
+/* ── 발표 화면: 시네마 프리미어 (극장 스크린에서 1위 공개) ── */
+let stageRows = [], running = false, stRaf = 0, stStart = 0, stMode = "idle", stWinners = [], stLastFrame = -1, stLastCnt = -1, stDone = {};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const STW = 1920, STH = 1080, STX = STW / 2;
+const SCR = { x: 190, y: 120, w: 1540, h: 820 };
+const SERIF = "'Noto Serif KR'", BHS = "'Black Han Sans'";
+const T_MSG = 2.4, T_CNT = 5.0, T_ROLL = 9.6, T_ZOOM = .45;   // 문구 → 3·2·1 → 필름 → 1위
+const LOGO = new Image();
+LOGO.src = (getComputedStyle(document.documentElement).getPropertyValue("--logo").match(/url\("?(.+?)"?\)/) || [])[1] || "";
+let SC = null, sx = null;
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const pr = (t, a, b) => cl((t - a) / (b - a));
+const lp = (a, b, x) => a + (b - a) * x;
+const eOut = x => 1 - Math.pow(1 - x, 3);
+const eInOut = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const bOut = (x, s = 1.7) => 1 + (s + 1) * Math.pow(x - 1, 3) + s * Math.pow(x - 1, 2);
+const hr = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+/* 극장 효과음 */
+const CINE = {
+  projector(dur){            // 영사기 돌아가는 딸깍딸깍
+    const t0 = AC.currentTime + .02;
+    for (let x = 0; x < dur; x += 1 / 24) noise(t0 + x, .018, .05 + .03 * Math.random(), "bandpass", 2600);
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = "sawtooth"; o.frequency.value = 58;
+    const f = AC.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 220;
+    g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.05, t0 + .3); g.gain.setValueAtTime(.05, t0 + dur - .3); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    o.connect(f); f.connect(g); g.connect(OUT); o.start(t0); o.stop(t0 + dur + .1);
+  },
+  beep(){ const t = AC.currentTime; tone(1000, t, .16, "sine", .22); },
+  frame(){ const t = AC.currentTime; noise(t, .03, .22, "bandpass", 3200); tone(1800, t, .03, "square", .03); },
+  curtain(){ const t = AC.currentTime; noise(t, 1.4, .18, "lowpass", 900); },
+  flash(){ const t = AC.currentTime; noise(t, .5, .5, "highpass", 3500); tone(2093, t + .02, .8, "triangle", .14); },
+  applause(dur){
+    const t0 = AC.currentTime + .3;
+    for (let i = 0; i < dur * 70; i++) noise(t0 + Math.random() * dur, .05, (.08 + Math.random() * .12) * (1 - .5 * Math.random()), "bandpass", 1200 + Math.random() * 2600);
+  }
+};
+
+function fitF(txt, weight, family, size, maxW){
+  sx.font = `${weight} ${size}px ${family}`;
+  const w = sx.measureText(txt).width;
+  if (w > maxW) { size = Math.floor(size * maxW / w); sx.font = `${weight} ${size}px ${family}`; }
+  return size;
+}
+function spacedT(txt, x, y, sp){
+  const chars = [...txt], ws = chars.map(c => sx.measureText(c).width);
+  const tot = ws.reduce((a, b) => a + b, 0) + sp * (chars.length - 1);
+  let cx = x - tot / 2; const al = sx.textAlign; sx.textAlign = "left";
+  chars.forEach((c, i) => { sx.fillText(c, cx, y); cx += ws[i] + sp; });
+  sx.textAlign = al; return tot;
+}
+function laurelS(cx, cy, rx, ry, a0, a1, n, leaf, fill, dir){
+  for (let i = 0; i < n; i++) {
+    const k = i / (n - 1), a = lp(a0, a1, k), sz = leaf * lp(.75, 1.15, Math.sin(k * Math.PI));
+    const x = cx + Math.cos(a) * rx, y = cy + Math.sin(a) * ry;
+    const tang = Math.atan2(Math.cos(a) * ry, -Math.sin(a) * rx) * dir;
+    for (const side of [-1, 1]) {
+      sx.save(); sx.translate(x, y); sx.rotate(tang + side * .55 * dir + (dir < 0 ? Math.PI : 0));
+      sx.fillStyle = fill; sx.beginPath(); sx.ellipse(sz * .55, 0, sz * .62, sz * .24, 0, 0, 7); sx.fill(); sx.restore();
+    }
+  }
+  sx.strokeStyle = fill; sx.lineWidth = 4; sx.beginPath(); sx.ellipse(cx, cy, rx, ry, 0, Math.min(a0, a1), Math.max(a0, a1)); sx.stroke();
+}
+function logoAt(x, y, s){ if (LOGO.complete && LOGO.naturalWidth) sx.drawImage(LOGO, x - s / 2, y - s / 2, s, s); }
+function curtainsS(open){
+  const cw = lp(300, 150, open);
+  for (const s of [-1, 1]) {
+    const x0 = s < 0 ? 0 : STW - cw;
+    for (let x = 0; x < cw; x += 2) {
+      const fold = .55 + .45 * Math.cos((x / cw) * Math.PI * 7), edge = s < 0 ? x / cw : 1 - x / cw;
+      sx.fillStyle = `rgb(${Math.round(lp(60, 150, fold) * (1 - .45 * edge))},${Math.round(lp(4, 18, fold))},${Math.round(lp(10, 26, fold))})`;
+      sx.fillRect(x0 + x, 0, 2, STH);
+    }
+  }
+  const v = sx.createLinearGradient(0, 0, 0, 90); v.addColorStop(0, "#5a0710"); v.addColorStop(1, "#8e1420");
+  sx.fillStyle = v; sx.fillRect(0, 0, STW, 80);
+  for (let x = 0; x < STW; x += 120) { sx.fillStyle = "#6e0c16"; sx.beginPath(); sx.ellipse(x + 60, 80, 62, 26, 0, 0, Math.PI); sx.fill(); }
+  sx.fillStyle = "#c79a45"; sx.fillRect(0, 78, STW, 4);
+}
+function filmFrameS(cx, cy, w, h, label){
+  sx.fillStyle = "#d9d3c4"; sx.fillRect(cx - w / 2, cy - h / 2, w, h);
+  sx.fillStyle = "#14120f"; sx.textAlign = "center"; sx.textBaseline = "middle";
+  fitF(label, 400, BHS, h * .34, w * .86); sx.fillText(label, cx, cy + 4);
+}
+function screenBg(){
+  const sg = sx.createRadialGradient(STX, 520, 80, STX, 520, 950);
+  sg.addColorStop(0, "#2a2622"); sg.addColorStop(1, "#0c0b0a");
+  sx.fillStyle = sg; sx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+}
+function leaderS(t, num, p){          // 필름 카운트다운 화면
+  const cx = STX, cy = SCR.y + SCR.h / 2;
+  const g = sx.createRadialGradient(cx, cy, 60, cx, cy, 760); g.addColorStop(0, "#d8c9a6"); g.addColorStop(1, "#8f7f60");
+  sx.fillStyle = g; sx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+  sx.fillStyle = "rgba(95,80,55,.42)"; sx.beginPath(); sx.moveTo(cx, cy); sx.arc(cx, cy, 900, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); sx.closePath(); sx.fill();
+  sx.strokeStyle = "rgba(40,30,18,.75)"; sx.lineWidth = 3;
+  sx.beginPath(); sx.moveTo(SCR.x, cy); sx.lineTo(SCR.x + SCR.w, cy); sx.moveTo(cx, SCR.y); sx.lineTo(cx, SCR.y + SCR.h); sx.stroke();
+  sx.lineWidth = 6; sx.beginPath(); sx.arc(cx, cy, 330, 0, 7); sx.stroke(); sx.lineWidth = 3; sx.beginPath(); sx.arc(cx, cy, 280, 0, 7); sx.stroke();
+  const a = -Math.PI / 2 + p * Math.PI * 2; sx.lineWidth = 4; sx.strokeStyle = "rgba(30,22,12,.85)";
+  sx.beginPath(); sx.moveTo(cx, cy); sx.lineTo(cx + Math.cos(a) * 900, cy + Math.sin(a) * 900); sx.stroke();
+  sx.font = `900 360px ${SERIF}`; sx.textAlign = "center"; sx.textBaseline = "middle";
+  sx.fillStyle = "#24190f"; sx.fillText(num, cx, cy + 18);
+}
+
+function drawStage(t){
+  sx.save(); sx.clearRect(0, 0, STW, STH);
+  sx.fillStyle = "#050507"; sx.fillRect(0, 0, STW, STH);
+  screenBg();
+  const title = L.title || "졸업영상 시상식";
+  const clsName = L.classes?.[+clsId.slice(1) - 1] || "";
+  const reveal = T_ROLL + T_ZOOM, p = t - reveal;
+  sx.textAlign = "center"; sx.textBaseline = "middle";
+  const winNames = stWinners.map(w => w.name), first = winNames[0] || "?";
+  const names = stageRows.map(r => r.name);
+
+  if (stMode === "idle") {                         // 시작 전 대기 화면
+    logoAt(STX, 390, 300);
+    sx.font = `600 30px ${SERIF}`; sx.fillStyle = "rgba(240,228,205,.85)"; spacedT("NOW SCREENING", STX, 600, 14);
+    fitF(title, 900, SERIF, 72, 1300); sx.fillStyle = "#f4ecdc"; sx.fillText(title, STX, 680);
+    sx.font = `600 36px ${SERIF}`; sx.fillStyle = "rgba(240,228,205,.75)"; sx.fillText("최고의 졸업영상은? 모두 앞을 봐 주세요!", STX, 770);
+  } else if (t < T_MSG) {                          // 발표 문구
+    const a = eOut(pr(t, .1, .8));
+    sx.globalAlpha = a; logoAt(STX, 330, 190);
+    sx.font = `600 30px ${SERIF}`; sx.fillStyle = "rgba(240,228,205,.85)"; spacedT(clsName ? `${clsName}  ·  졸업영상 프로젝트` : "졸업영상 프로젝트", STX, 480, 10);
+    sx.font = `900 84px ${SERIF}`; sx.fillStyle = "#f4ecdc"; sx.fillText("지금부터 1위를 발표하겠습니다", STX, 600 + 20 * (1 - a));
+    sx.globalAlpha = 1;
+  } else if (t < T_CNT) {                          // 3·2·1
+    const d = (T_CNT - T_MSG) / 3, i = Math.min(2, Math.floor((t - T_MSG) / d));
+    leaderS(t, ["3", "2", "1"][i], ((t - T_MSG) - i * d) / d);
+  } else if (t < reveal) {                         // 필름이 돌다가 멈춰요
+    const fw = 360, gap = 400, fh = 250, cy = 560, n = Math.max(1, names.length);
+    const wIdx = Math.max(0, names.indexOf(first)), K = n * 6 + wIdx, dur = T_ROLL - T_CNT;
+    const k = pr(t, T_CNT, T_ROLL), off = K * gap * eOut(k), speed = K * gap * 3 * Math.pow(1 - k, 2) / dur;
+    const fi = Math.round(off / gap);
+    if (fi !== stLastFrame) { stLastFrame = fi; if (k < 1 && AC) CINE.frame(); }
+    sx.save(); sx.beginPath(); sx.rect(SCR.x, SCR.y, SCR.w, SCR.h); sx.clip();
+    sx.fillStyle = "#0d0c0b"; sx.fillRect(SCR.x, cy - fh / 2 - 70, SCR.w, fh + 140);
+    sx.fillStyle = "#3a352d";
+    for (let x = SCR.x - 60; x < SCR.x + SCR.w + 60; x += 60) { sx.fillRect(x - off % 60, cy - fh / 2 - 52, 30, 22); sx.fillRect(x - off % 60, cy + fh / 2 + 30, 30, 22); }
+    const blur = cl(speed / 2500);
+    for (let i = K - 6; i <= K + 6; i++) {
+      const x = STX + i * gap - off;
+      if (x < SCR.x - fw || x > SCR.x + SCR.w + fw) continue;
+      const lbl = names[((i % n) + n) % n] || "?";
+      sx.globalAlpha = 1 - blur * .55; filmFrameS(x, cy, fw, fh, lbl);
+      if (blur > .1) { sx.globalAlpha = .25 * blur; filmFrameS(x - 40, cy, fw, fh, lbl); }
+      sx.globalAlpha = 1;
+    }
+    sx.strokeStyle = `rgba(255,214,120,${.5 + .5 * pr(t, T_ROLL - .6, T_ROLL)})`; sx.lineWidth = 6;
+    sx.strokeRect(STX - fw / 2 - 14, cy - fh / 2 - 14, fw + 28, fh + 28);
+    sx.restore();
+    sx.font = `600 30px ${SERIF}`; sx.fillStyle = "rgba(240,228,205,.85)"; spacedT("NOW SCREENING", STX, 260, 14);
+    sx.font = `900 64px ${SERIF}`; sx.fillStyle = "#f4ecdc"; sx.fillText("최고의 졸업영상은?", STX, 335);
+    logoAt(STX, 840, 130);
+    const zoom = eInOut(pr(t, T_ROLL, reveal));
+    if (zoom > 0) {
+      const fw2 = lp(fw, SCR.w, zoom), fh2 = lp(fh, SCR.h, zoom), cy2 = lp(cy, SCR.y + SCR.h / 2, zoom);
+      sx.fillStyle = "#f7f3ea"; sx.fillRect(STX - fw2 / 2, cy2 - fh2 / 2, fw2, fh2);
+    }
+  } else {                                         // 영화 포스터처럼 1위 공개
+    const q = p;
+    sx.save(); sx.beginPath(); sx.rect(SCR.x, SCR.y, SCR.w, SCR.h); sx.clip();
+    const pg = sx.createRadialGradient(STX, 520, 60, STX, 560, 1000);
+    pg.addColorStop(0, "#3b2c1c"); pg.addColorStop(.55, "#15110d"); pg.addColorStop(1, "#060505");
+    sx.fillStyle = pg; sx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+    const lk = pr(q, 0, 2.2);
+    if (lk < 1) {
+      sx.globalCompositeOperation = "lighter";
+      const lx = lp(SCR.x - 400, SCR.x + SCR.w + 400, eInOut(lk)), g = sx.createLinearGradient(lx - 380, 0, lx + 380, 0);
+      g.addColorStop(0, "rgba(255,120,40,0)"); g.addColorStop(.5, `rgba(255,150,60,${.35 * Math.sin(lk * Math.PI)})`); g.addColorStop(1, "rgba(255,120,40,0)");
+      sx.fillStyle = g; sx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h); sx.globalCompositeOperation = "source-over";
+    }
+    const push = lp(1.06, 1, eOut(pr(q, 0, 4)));
+    sx.translate(STX, 540); sx.scale(push, push); sx.translate(-STX, -540);
+    const a0 = eOut(pr(q, 0, .6));
+    sx.globalAlpha = a0; logoAt(STX, 230, 170);
+    sx.font = `600 24px ${SERIF}`; sx.fillStyle = "rgba(236,220,190,.9)"; spacedT("졸업영상 프로젝트  PRESENTS", STX, 340, 10);
+    sx.font = `400 40px ${BHS}`; sx.fillStyle = "#e9b949";
+    const stars = Math.floor(cl((q - .3) / .5) * 5 + .001);
+    spacedT("★".repeat(stars) + "☆".repeat(5 - stars), STX, 405, 10);
+    sx.globalAlpha = 1;
+    const label = winNames.join(" & ");
+    const na = pr(q, .2, .8), ns = lp(1.25, 1, eOut(na));
+    sx.save(); sx.translate(STX, 565); sx.scale(ns, ns); sx.globalAlpha = cl(na * 2.5);
+    fitF(label, 400, BHS, 270, 880);
+    sx.fillStyle = "#ffffff"; sx.shadowColor = "rgba(255,190,110,.45)"; sx.shadowBlur = 40; sx.fillText(label, 0, 0);
+    sx.restore(); sx.globalAlpha = 1;
+    const ba = bOut(pr(q, .7, 1.2), 2);
+    for (const s of [-1, 1]) {
+      if (ba <= 0) break;
+      const bx = STX + s * 600, by = 565;
+      sx.save(); sx.translate(bx, by); sx.scale(ba, ba); sx.translate(-bx, -by);
+      laurelS(bx, by + 6, 130, 120, Math.PI * .62, Math.PI * 1.38, 9, 34, "#d8b25e", 1);
+      laurelS(bx, by + 6, 130, 120, Math.PI * .38, -Math.PI * .38, 9, 34, "#d8b25e", -1);
+      sx.fillStyle = "#e9c879";
+      if (s < 0) { sx.font = `600 22px ${SERIF}`; sx.fillText("졸업영상제", bx, by - 36); sx.font = `900 46px ${SERIF}`; sx.fillText("최우수", bx, by + 12); sx.font = `600 20px ${SERIF}`; sx.fillText("작품상", bx, by + 56); }
+      else { fitF(clsName || "BEST", 600, SERIF, 22, 150); sx.fillText(clsName || "BEST", bx, by - 36); fitF(winNames.length > 1 ? "공동 1위" : "1 위", 900, SERIF, 46, 160); sx.fillText(winNames.length > 1 ? "공동 1위" : "1 위", bx, by + 12); sx.font = `600 20px ${SERIF}`; sx.fillText("WINNER", bx, by + 56); }
+      sx.restore();
+    }
+    const tb = eOut(pr(q, .9, 1.4));
+    if (tb > 0) {
+      sx.font = `900 54px ${SERIF}`; const msg = "축하합니다!", tw = sx.measureText(msg).width + 140;
+      sx.fillStyle = "#b0121f"; sx.fillRect(STX - tw / 2 * tb, 712, tw * tb, 86);
+      sx.fillStyle = `rgba(255,255,255,${tb})`; sx.fillText(msg, STX, 757);
+    }
+    const cr = eOut(pr(q, 1.3, 1.9));
+    sx.globalAlpha = cr; fitF("x", 600, SERIF, 22, 999); sx.fillStyle = "rgba(230,215,190,.85)";
+    const credit = `감독  ${label}    |    ${clsName ? clsName + "    |    " : ""}${title}`;
+    fitF(credit, 600, SERIF, 22, 1300); spacedT(credit, STX, 860, 4);
+    sx.globalAlpha = 1;
+    const fr = Math.floor(t * 24);
+    for (let i = 0; i < 40; i++) {
+      sx.fillStyle = hr(fr * 13 + i) < .5 ? "rgba(255,240,215,.25)" : "rgba(0,0,0,.35)";
+      sx.fillRect(SCR.x + hr(fr * 7 + i) * SCR.w, SCR.y + hr(fr * 11 + i) * SCR.h, 2 + hr(i + fr) * 3, 2 + hr(i * 3 + fr) * 3);
+    }
+    sx.restore();
+    const f = Math.max(0, 1 - q / .5);
+    if (f > 0) { sx.fillStyle = `rgba(255,252,240,${f})`; sx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h); }
+  }
+  // 영사기 깜빡임 + 빛줄기 + 먼지
+  const flick = .92 + .08 * hr(Math.floor(t * 24));
+  sx.fillStyle = `rgba(0,0,0,${1 - flick})`; sx.fillRect(SCR.x, SCR.y, SCR.w, SCR.h);
+  sx.save(); sx.globalCompositeOperation = "lighter";
+  const bm = sx.createLinearGradient(0, STH, 0, SCR.y);
+  bm.addColorStop(0, `rgba(200,215,255,${stMode === "run" && p > 0 ? .06 : .14})`); bm.addColorStop(1, "rgba(200,215,255,0)");
+  sx.fillStyle = bm; sx.beginPath(); sx.moveTo(STX - 30, STH + 20); sx.lineTo(STX + 30, STH + 20); sx.lineTo(SCR.x + SCR.w - 80, SCR.y); sx.lineTo(SCR.x + 80, SCR.y); sx.fill();
+  for (let i = 0; i < 70; i++) {
+    const y = STH - ((hr(i) * 900 + t * (20 + hr(i + 1) * 40)) % 900), kk = (STH - y) / (STH - SCR.y);
+    const x = STX + (hr(i + 2) - .5) * lp(60, SCR.w - 200, kk) + Math.sin(t + i) * 8;
+    sx.fillStyle = `rgba(255,255,255,${.15 + .25 * hr(i + 3)})`; sx.fillRect(x, y, 2, 2);
+  }
+  sx.restore();
+  curtainsS(stMode === "idle" ? 0 : eOut(pr(t, reveal + .3, reveal + 1.6)));
+  sx.fillStyle = "#020203";
+  for (let i = 0; i < 26; i++) { const x = i * 78 + (i % 2) * 30; sx.beginPath(); sx.ellipse(x, STH + 18, 44, 70, 0, 0, 7); sx.fill(); sx.beginPath(); sx.arc(x, STH - 62, 26, 0, 7); sx.fill(); }
+  sx.restore();
+}
+
+function stageCues(t){                // 장면에 맞춰 효과음
+  if (stMode !== "run" || !AC) return;
+  const cue = (key, at, fn) => { if (t >= at && !stDone[key]) { stDone[key] = 1; fn(); } };
+  cue("proj", 0, () => CINE.projector(T_ROLL + 1));
+  const d = (T_CNT - T_MSG) / 3;
+  [0, 1, 2].forEach(i => cue("b" + i, T_MSG + i * d, () => CINE.beep()));
+  cue("roll", T_CNT, () => SFX.drumroll(T_ROLL - T_CNT, true));
+  cue("flash", T_ROLL + T_ZOOM, () => { CINE.flash(); SFX.boom(1); });
+  cue("fan", T_ROLL + T_ZOOM + .25, () => { SFX.fanfare(); CINE.applause(4); });
+  cue("cur", T_ROLL + T_ZOOM + .3, () => CINE.curtain());
+}
+function stageLoop(){
+  const t = (performance.now() - stStart) / 1000;
+  drawStage(t); stageCues(t);
+  if (stMode === "run" && t > T_ROLL + T_ZOOM + .1) running = false;
+  stRaf = requestAnimationFrame(stageLoop);
+}
 function openStage(){
   stageRows = stats().filter(r => r.n);
   if (!stageRows.length) { toast("아직 점수가 없어요"); return; }
+  stWinners = stageRows.filter(r => r.rank === 1);
   setBgm(false); ac(); SFX.chime();
   const st = document.getElementById("stage");
-  st.className = "show";
-  st.innerHTML = `<div class="spot l"></div><div class="spot r"></div>
-    <div class="slogo"></div><h1>${esc(L.title || "졸업영상 시상식")}</h1>
-    <div class="sc" id="sc"><div class="sc-msg">🎬 최고의 졸업영상은?<small>모두 앞을 봐 주세요!</small></div></div>
-    <div class="stage-ctl"><button class="btn yellow" id="go" style="font-size:24px;padding:14px 26px">🥁 1위 발표 시작!</button><button class="btn gray" id="exit">닫기</button></div>`;
+  st.className = "show cine";
+  st.innerHTML = `<canvas id="scv" width="${STW}" height="${STH}"></canvas>
+    <div class="stage-ctl"><button class="btn yellow" id="go" style="font-size:24px;padding:14px 26px">🎬 1위 발표 시작!</button><button class="btn gray" id="exit">닫기</button></div>`;
+  SC = document.getElementById("scv"); sx = SC.getContext("2d");
+  stMode = "idle"; stStart = performance.now(); stDone = {}; stLastFrame = -1;
+  cancelAnimationFrame(stRaf);
+  document.fonts.load(`900 80px ${SERIF}`, "지금부터 1위를 발표하겠습니다 최고의 졸업영상은 졸업영상제 최우수 작품상 공동 1위 축하합니다 감독 " + (L.title || "") + stageRows.map(r => r.name).join(""))
+    .then(() => document.fonts.load(`400 80px ${BHS}`, stageRows.map(r => r.name).join("") + "★☆&"))
+    .catch(() => {}).finally(() => { stageLoop(); });
   document.getElementById("go").onclick = runShow;
-  document.getElementById("exit").onclick = () => { running = false; st.className = ""; };
+  document.getElementById("exit").onclick = () => { running = false; stMode = "idle"; cancelAnimationFrame(stRaf); st.className = ""; st.innerHTML = ""; };
 }
-async function runShow(){
+function runShow(){
   if (running) return; running = true; ac();
-  const st = document.getElementById("stage"), sc = document.getElementById("sc");
   document.getElementById("go").remove();
-  const say = (html, cls = "sc-msg") => { if (running) sc.innerHTML = `<div class="${cls}">${html}</div>`; };
-  const winners = stageRows.filter(r => r.rank === 1);
-  const names = stageRows.map(r => r.name);
-
-  st.classList.add("lit"); SFX.riser(2.6);
-  say("📣 지금부터<br>1위를 발표하겠습니다!!"); await sleep(2300); if (!running) return;
-  say("과연… 영광의 1위는?!<small>두근두근 💓 두근두근 💓</small>"); SFX.boom(.5); await sleep(2200); if (!running) return;
-  for (const n of [3, 2, 1]) { say(n, "cnt"); SFX.boom(1); await sleep(850); if (!running) return; }
-
-  // 팀 이름 룰렛 (점점 느려지며 멈춤)
-  sc.innerHTML = `<div class="roul" id="roul">?</div>`; st.classList.add("shake");
-  const rl = document.getElementById("roul");
-  SFX.drumroll(4.6, true);
-  let d = 55, k = Math.floor(Math.random() * names.length), tTot = 0;
-  while (tTot < 4300 && running) {
-    rl.textContent = names.length > 1 ? names[k++ % names.length] : "? ? ?";
-    SFX.tick(); await sleep(d); tTot += d; d = Math.min(d * 1.09, 420);
-  }
-  if (!running) return;
-  st.classList.remove("shake");
-  rl.textContent = "…"; await sleep(500); if (!running) return;
-
-  // 짜잔!
-  const title = winners.length === 1 && winners[0].title ? `<div class="wt">「${esc(winners[0].title)}」</div>` : "";
-  sc.innerHTML = `<div class="win"><div class="crown">🏆</div><div class="lbl">${winners.length > 1 ? "공동 1위" : "1위"}</div>
-    <div class="wn">${winners.map(w => esc(w.name)).join(" & ")}</div>${title}</div>
-    <div class="congrats">🎉 축하합니다!! 🎉</div>`;
-  st.classList.add("won");
-  SFX.fanfare(); confetti(); setTimeout(confetti, 1300); setTimeout(confetti, 2800);
-  running = false;
+  stMode = "run"; stStart = performance.now(); stDone = {}; stLastFrame = -1;
 }
 
 let PS = [], fxRun = false;
