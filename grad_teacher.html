@@ -643,8 +643,12 @@ function drawStage(t){
     leaderS(t, ["3", "2", "1"][i], ((t - T_MSG) - i * d) / d);
   } else if (t < reveal) {                         // 필름이 돌다가 멈춰요
     const fw = 360, gap = 400, fh = 250, cy = 560, n = Math.max(1, names.length);
-    const wIdx = Math.max(0, names.indexOf(first)), K = n * 6 + wIdx, dur = T_ROLL - T_CNT;
-    const k = pr(t, T_CNT, T_ROLL), off = K * gap * eOut(k), speed = K * gap * 3 * Math.pow(1 - k, 2) / dur;
+    // 빠르게 돌다가(1초에 약 12칸) 마지막 1.2초에만 급하게 멈춰요
+    const D = T_ROLL - T_CNT, D2 = 1.2, D1 = D - D2;
+    const wIdx = Math.max(0, names.indexOf(first)), K = n * Math.max(2, Math.floor(12 * (D1 + D2 / 2) / n)) + wIdx;
+    const v = K * gap / (D1 + D2 / 2), tau = cl(t - T_CNT, 0, D), k = tau / D;
+    const u = Math.max(0, tau - D1), off = tau < D1 ? v * tau : v * D1 + v * (u - u * u / (2 * D2));
+    const speed = tau < D1 ? v : v * (1 - u / D2);
     const fi = Math.round(off / gap);
     if (fi !== stLastFrame) { stLastFrame = fi; if (k < 1 && AC) CINE.frame(); }
     sx.save(); sx.beginPath(); sx.rect(SCR.x, SCR.y, SCR.w, SCR.h); sx.clip();
@@ -652,7 +656,8 @@ function drawStage(t){
     sx.fillStyle = "#3a352d";
     for (let x = SCR.x - 60; x < SCR.x + SCR.w + 60; x += 60) { sx.fillRect(x - off % 60, cy - fh / 2 - 52, 30, 22); sx.fillRect(x - off % 60, cy + fh / 2 + 30, 30, 22); }
     const blur = cl(speed / 2500);
-    for (let i = K - 6; i <= K + 6; i++) {
+    const c0 = Math.round(off / gap);
+    for (let i = c0 - 6; i <= c0 + 6; i++) {
       const x = STX + i * gap - off;
       if (x < SCR.x - fw || x > SCR.x + SCR.w + fw) continue;
       const lbl = names[((i % n) + n) % n] || "?";
