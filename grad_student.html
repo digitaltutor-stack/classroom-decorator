@@ -313,7 +313,7 @@ function renderPick(){
   if (picked) {
     const t = teamOf(picked);
     app.innerHTML = `<div class="card center"><p class="muted">우리 모둠이 맞나요?<br><b>한 번 고르면 바꿀 수 없어요!</b></p>
-      <p class="muted" style="font-size:13px;margin-top:-4px">모둠마다 자리가 정해져 있어요. 다른 모둠을 고르면 그 모둠 친구 자리가 없어져요.</p>
+      <p class="muted" style="font-size:13px;margin-top:-4px">${t?.n > 0 ? "모둠마다 자리가 정해져 있어요. 다른 모둠을 고르면 그 모둠 친구 자리가 없어져요." : "고른 모둠은 화면 위 번호표에 보이고, 선생님 화면에도 보여요. 꼭 우리 모둠을 골라요!"}</p>
       <div class="pick-big">${esc(t?.name)}</div>${t?.title ? `<p class="muted" style="margin-top:0">「${esc(t.title)}」</p>` : ""}
       <div class="confirm"><button class="btn gray" id="no">아니요</button><button class="btn" id="yes" ${claiming ? "disabled" : ""}>${claiming ? "확인 중…" : "네, 맞아요!"}</button></div>
       <div class="err">${esc(pickErr)}</div></div>`;
