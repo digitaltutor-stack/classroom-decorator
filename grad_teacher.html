@@ -50,6 +50,8 @@
   .chip{font-size:13px; padding:3px 7px; border-radius:8px; background:#eef1f8; color:#3a4670; cursor:pointer; border:none; font-family:inherit}
   .chip.arm{background:var(--red); color:#fff}
   .chip.ok{background:#dff5e7; color:#1d7a47}
+  .tlink{margin-top:12px; padding:10px 12px; border:2px dashed #b9a8ff; border-radius:12px; background:#f7f4ff; font-size:15px}
+  .tlink input{flex:1; min-width:200px; font-size:14px}
   .chip.wait{background:#f3eee2; color:#9a927f; cursor:default}
   table{width:100%; border-collapse:collapse; font-size:17px}
   th,td{padding:10px 8px; border-bottom:1px solid var(--line); text-align:center}
@@ -146,7 +148,8 @@ const LIVE_DEFAULT = { cls: "c1", classes: ["1반","2반","3반"], title: "졸�
 const mkTeams = n => Array.from({ length: n }, (_, i) => ({ id: "t" + (i + 1), name: (i + 1) + "모둠", title: "" }));
 // 자리표: 모둠마다 SLOTS개 (예: t3-04 = 3모둠의 4번째 기기). 학생이 모둠을 고르면 빈 자리표를 하나 잡아요.
 const SLOTS = 15;
-const mkSlots = teams => teams.flatMap(t => Array.from({ length: SLOTS }, (_, i) => t.id + "-" + String(i + 1).padStart(2, "0")));
+const TCH = "tch", TCH_SLOTS = Array.from({ length: 5 }, (_, i) => TCH + "-" + String(i + 1).padStart(2, "0"));   // 담임선생님 자리 (모든 모둠 평가)
+const mkSlots = teams => teams.flatMap(t => Array.from({ length: SLOTS }, (_, i) => t.id + "-" + String(i + 1).padStart(2, "0"))).concat(TCH_SLOTS);
 const HINTS = ["우리의 6학년 이야기가 잘 느껴졌나요?","시작·중간·끝 흐름이 자연스러웠나요?","화면·소리·자막이 깔끔했나요?"];
 const DEFAULT = {
   teams: mkTeams(4),
@@ -197,7 +200,7 @@ function openClass(id){
   unsubs.push(onSnapshot(contestRef, async snap => {
     if (!snap.exists()) { try { await setDoc(contestRef, DEFAULT); } catch (e) { fail(e); } return; }
     C = { ...DEFAULT, ...snap.data() };
-    if (!(C.students || []).length) { try { await updateDoc(contestRef, { students: mkSlots(C.teams || []) }); } catch (e) {} return; } if (tab !== "setup" || !draft) render();
+    if (!(C.students || []).length || !C.students.includes(TCH_SLOTS[0])) { try { await updateDoc(contestRef, { students: mkSlots(C.teams || []) }); } catch (e) {} return; } if (tab !== "setup" || !draft) render();
   }, fail));
   unsubs.push(onSnapshot(votesCol, s => { votes = s.docs.map(d => d.data()); if (tab !== "setup") render(); }));
   unsubs.push(onSnapshot(claimsCol, s => { joins = s.docs.map(d => ({ slot: d.id, device: d.data().device, team: d.id.split("-")[0] })); if (tab !== "setup") render(); }));
@@ -214,7 +217,7 @@ function toast(m){ const t = document.getElementById("toast"); t.textContent = m
 /* ── 계산: 기기가 고른 모둠으로 '자기 모둠 제외' ── */
 const slotTeam = slot => String(slot || "").split("-")[0];
 const validTeam = id => (C.teams || []).some(t => t.id === id);
-const voters = t => joins.filter(j => j.team !== t.id && validTeam(j.team));   // 그 모둠을 평가할 기기
+const voters = t => joins.filter(j => j.team !== t.id && (validTeam(j.team) || j.team === TCH));   // 그 모둠을 평가할 기기 (선생님 포함)
 function stats(){
   const items = C.items || DEFAULT.items;
   const rows = (C.teams || []).map(t => {
@@ -240,8 +243,8 @@ function renderRun(){
 
   // ① 모둠 고르기
   const byTeam = {}; teams.forEach(t => byTeam[t.id] = []);
-  const stray = [];
-  joins.forEach(j => byTeam[j.team] ? byTeam[j.team].push(j) : stray.push(j));
+  const stray = [], tch = [];
+  joins.forEach(j => j.team === TCH ? tch.push(j) : byTeam[j.team] ? byTeam[j.team].push(j) : stray.push(j));
   const counts = teams.map(t => byTeam[t.id].length);
   const avg = joins.length / Math.max(teams.length, 1);
   const odd = t => byTeam[t.id].length && (byTeam[t.id].length > avg * 1.8 + 1);   // 유난히 많은 모둠
@@ -256,8 +259,12 @@ function renderRun(){
       번호표는 학생 화면 위쪽에 "3-04"(3모둠 4번)처럼 보여요. 잘못 고른 기기는 번호표를 <b>두 번</b> 누르면 다시 고를 수 있어요.</p>
     <div class="joins">${teams.map(t => `<div class="jcol ${odd(t) ? "bad" : ""}"><h3>${esc(t.name)}<b>${byTeam[t.id].length}</b></h3>
         <div class="chips">${byTeam[t.id].map(chip).join("") || `<span class="muted" style="font-size:13px">아직 없어요</span>`}</div></div>`).join("")}
+      <div class="jcol" style="border-color:#7b61ff;background:#f1edff"><h3>👩‍🏫 선생님<b>${tch.length}</b></h3>
+        <div class="chips">${tch.map(chip).join("") || `<span class="muted" style="font-size:13px">아직 없어요</span>`}</div></div>
       ${stray.length ? `<div class="jcol bad"><h3>없는 모둠<b>${stray.length}</b></h3><div class="chips">${stray.map(chip).join("")}</div></div>` : ""}</div>
     ${teams.some(odd) ? `<p class="warn" style="margin:8px 0 0">⚠️ 빨간 모둠은 인원이 유난히 많아요. "○모둠 손 들어 볼까?"로 한 번 확인해 보세요.</p>` : ""}
+    <div class="tlink"><b>👩‍🏫 담임선생님용 링크</b> — 학생 화면에는 선생님 버튼이 없어요. 이 링크로 들어온 기기만 <b>모든 모둠</b>을 평가해요. (모둠 고르기가 열려 있을 때 입장)
+      <div class="row" style="margin-top:6px"><input type="text" id="tUrl" readonly value="${esc(location.href.replace(/grad_teacher\.html.*$/, "grad_student.html?t=1"))}"><button class="btn navy" id="tCopy">복사</button></div></div>
     <div class="row"><button class="btn gray" id="releaseAll">${releaseArm === "*ALL*" ? "정말 모두 풀까요? 한 번 더 누르기" : "모둠 선택 모두 풀기"}</button></div></div>`;
 
   // ② 평가
@@ -269,7 +276,7 @@ function renderRun(){
   if (cur) {
     const done = new Set(votes.filter(v => v.team === cur.id).map(v => v.student));
     const vs = voters(cur), n = vs.filter(j => done.has(j.slot)).length;
-    const lbl = j => +j.team.slice(1) + "-" + tag(j.slot);
+    const lbl = j => j.team === TCH ? "👩‍🏫 선생님" : +j.team.slice(1) + "-" + tag(j.slot);
     live = `<div class="live-head"><span class="dot"></span><h2 style="margin:0">지금 평가 중: ${esc(cur.name)}</h2>
         <div class="bar"><i style="width:${vs.length ? n / vs.length * 100 : 0}%"></i></div>
         <b>${n} / ${vs.length}대</b><button class="btn red" id="close">평가 닫기</button></div>
@@ -291,8 +298,12 @@ function renderRun(){
     const d = el.dataset.dev;
     if (releaseArm !== d) { releaseArm = d; render(); setTimeout(() => { if (releaseArm === d) { releaseArm = null; render(); } }, 4000); return; }
     releaseArm = null;
-    try { await deleteDoc(doc(claimsCol, d)); toast(+slotTeam(d).slice(1) + "-" + tag(d) + " 풀었어요 — 그 기기에서 다시 고르면 돼요"); } catch (e) { toast("실패: " + e.code); }
+    try { await deleteDoc(doc(claimsCol, d)); toast((slotTeam(d) === TCH ? "선생님 " : +slotTeam(d).slice(1) + "-") + tag(d) + " 풀었어요 — 그 기기에서 다시 고르면 돼요"); } catch (e) { toast("실패: " + e.code); }
   });
+  document.getElementById("tCopy").onclick = async () => {
+    const el = document.getElementById("tUrl");
+    try { await navigator.clipboard.writeText(el.value); toast("담임선생님용 링크를 복사했어요"); } catch (e) { el.select(); document.execCommand("copy"); toast("복사했어요"); }
+  };
   document.getElementById("releaseAll").onclick = async () => {
     if (releaseArm !== "*ALL*") { releaseArm = "*ALL*"; render(); return; }
     releaseArm = null;

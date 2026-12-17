@@ -132,6 +132,8 @@ if (!DEVICE) {
   ls.set("grad_device", DEVICE);
 }
 
+const IS_TCH = new URLSearchParams(location.search).has("t");   // 담임선생님용 링크(?t=1)로 들어온 기기만
+const TCH = "tch";
 let live = null, clsId = null, contest = null, myTeam = null, mySlot = null, taken = new Set(), joinLoaded = false;
 let unsubContest = null, unsubJoin = null, unsubVotes = null, votesKey = null;
 let picked = null, pickErr = "", claiming = false;
@@ -242,7 +244,7 @@ function render(){
     setMe(); return;
   }
   const mine = teamOf(myTeam);
-  if (myTeam && !mine) myTeam = null;   // 모둠 수가 줄어든 경우
+  if (myTeam && myTeam !== TCH && !mine) myTeam = null;   // 모둠 수가 줄어든 경우
   setMe();
   if (contest.current === "__done__") {
     app.innerHTML = `<div class="card center film fin">
@@ -275,6 +277,7 @@ function render(){
 }
 
 function setMe(){
+  if (myTeam === TCH) { document.getElementById("meBar").hidden = false; document.getElementById("meName").innerHTML = "👩‍🏫 선생님 심사위원 <small>모든 모둠을 평가해요</small>"; return; }
   const t = teamOf(myTeam);
   document.getElementById("meBar").hidden = !t;
   document.getElementById("meName").innerHTML = t ? `🎬 ${esc(t.name)} <small>번호표 ${+myTeam.slice(1)}-${esc(mySlot.split("-")[1])}</small>` : "";
@@ -285,6 +288,14 @@ function renderPick(){
   if (!list.length) { app.innerHTML = `<div class="card center"><div class="light"></div><p class="big">모둠을 준비 중이에요</p></div>`; return; }
   if (!contest.claimOpen) {
     app.innerHTML = `<div class="card center"><div class="light"></div><p class="big">조금만 기다려요</p><p class="muted">선생님이 모둠 고르기를 열어줄 거예요.</p></div>`;
+    return;
+  }
+  if (IS_TCH) {
+    app.innerHTML = `<div class="card center"><div class="done-emoji">👩‍🏫</div><p class="q">선생님 심사위원으로 입장할까요?</p>
+      <p class="muted" style="margin:6px 0 0">선생님은 <b>모든 모둠</b>을 평가해요.</p>
+      <div class="confirm"><button class="btn" id="yes" ${claiming ? "disabled" : ""}>${claiming ? "확인 중…" : "선생님으로 입장"}</button></div>
+      <div class="err">${esc(pickErr)}</div></div>`;
+    document.getElementById("yes").onclick = () => { picked = TCH; claim(); };
     return;
   }
   if (picked) {
