@@ -94,7 +94,7 @@
 <body>
 <header>
   <span class="rec">REC</span>
-  <h1>🎓 <span id="ttl">졸업영상 시상식</span></h1>
+  <h1 style="user-select:none;-webkit-user-select:none">🎓 <span id="ttl">졸업영상 시상식</span></h1>
   <span class="cls" id="cls"></span>
   <button id="snd" aria-label="소리 켜기/끄기">🔊</button>
 </header>
@@ -132,7 +132,14 @@ if (!DEVICE) {
   ls.set("grad_device", DEVICE);
 }
 
-const IS_TCH = new URLSearchParams(location.search).has("t");   // 담임선생님용 링크(?t=1)로 들어온 기기만
+// 선생님 입장: 같은 QR로 들어와서 위쪽 제목을 3초 안에 5번 누르면 열려요 (학생 화면에는 버튼 없음)
+let IS_TCH = new URLSearchParams(location.search).has("t");
+let tapN = 0, tapT = 0;
+document.querySelector("header h1").addEventListener("click", () => {
+  const now = Date.now(); if (now - tapT > 3000) { tapN = 0; tapT = now; }
+  tapN++;
+  if (tapN >= 5) { tapN = 0; tapT = 0; if (!myTeam) { IS_TCH = true; render(); } }
+});
 const TCH = "tch";
 let live = null, clsId = null, contest = null, myTeam = null, mySlot = null, taken = new Set(), joinLoaded = false;
 let unsubContest = null, unsubJoin = null, unsubVotes = null, votesKey = null;
@@ -293,9 +300,10 @@ function renderPick(){
   if (IS_TCH) {
     app.innerHTML = `<div class="card center"><div class="done-emoji">👩‍🏫</div><p class="q">선생님 심사위원으로 입장할까요?</p>
       <p class="muted" style="margin:6px 0 0">선생님은 <b>모든 모둠</b>을 평가해요.</p>
-      <div class="confirm"><button class="btn" id="yes" ${claiming ? "disabled" : ""}>${claiming ? "확인 중…" : "선생님으로 입장"}</button></div>
+      <div class="confirm"><button class="btn gray" id="back">학생이에요</button><button class="btn" id="yes" ${claiming ? "disabled" : ""}>${claiming ? "확인 중…" : "선생님으로 입장"}</button></div>
       <div class="err">${esc(pickErr)}</div></div>`;
     document.getElementById("yes").onclick = () => { picked = TCH; claim(); };
+    document.getElementById("back").onclick = () => { IS_TCH = false; picked = null; pickErr = ""; render(); };
     return;
   }
   if (picked) {

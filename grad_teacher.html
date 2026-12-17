@@ -263,7 +263,7 @@ function renderRun(){
         <div class="chips">${tch.map(chip).join("") || `<span class="muted" style="font-size:13px">아직 없어요</span>`}</div></div>
       ${stray.length ? `<div class="jcol bad"><h3>없는 모둠<b>${stray.length}</b></h3><div class="chips">${stray.map(chip).join("")}</div></div>` : ""}</div>
     ${teams.some(odd) ? `<p class="warn" style="margin:8px 0 0">⚠️ 빨간 모둠은 인원이 유난히 많아요. "○모둠 손 들어 볼까?"로 한 번 확인해 보세요.</p>` : ""}
-    <div class="tlink"><b>👩‍🏫 담임선생님용 링크</b> — 학생 화면에는 선생님 버튼이 없어요. 이 링크로 들어온 기기만 <b>모든 모둠</b>을 평가해요. (모둠 고르기가 열려 있을 때 입장)
+    <div class="tlink"><b>👩‍🏫 담임선생님 입장 방법</b> — 학생들과 <b>같은 QR</b>로 들어와서, 모둠을 고르기 전에 화면 위쪽 <b>「졸업영상 시상식」 제목을 빠르게 5번</b> 누르세요. 학생 화면에는 선생님 버튼이 없어요. (모둠 고르기가 열려 있을 때) 아래 링크로 바로 들어와도 돼요.
       <div class="row" style="margin-top:6px"><input type="text" id="tUrl" readonly value="${esc(location.href.replace(/grad_teacher\.html.*$/, "grad_student.html?t=1"))}"><button class="btn navy" id="tCopy">복사</button></div></div>
     <div class="row"><button class="btn gray" id="releaseAll">${releaseArm === "*ALL*" ? "정말 모두 풀까요? 한 번 더 누르기" : "모둠 선택 모두 풀기"}</button></div></div>`;
 
