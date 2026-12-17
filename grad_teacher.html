@@ -149,7 +149,8 @@ const mkTeams = n => Array.from({ length: n }, (_, i) => ({ id: "t" + (i + 1), n
 // 자리표: 모둠마다 SLOTS개 (예: t3-04 = 3모둠의 4번째 기기). 학생이 모둠을 고르면 빈 자리표를 하나 잡아요.
 const SLOTS = 15;
 const TCH = "tch", TCH_SLOTS = Array.from({ length: 5 }, (_, i) => TCH + "-" + String(i + 1).padStart(2, "0"));   // 담임선생님 자리 (모든 모둠 평가)
-const mkSlots = teams => teams.flatMap(t => Array.from({ length: SLOTS }, (_, i) => t.id + "-" + String(i + 1).padStart(2, "0"))).concat(TCH_SLOTS);
+const cap = t => (t.n > 0 ? Math.min(+t.n, SLOTS) : SLOTS);   // 모둠 인원을 적으면 그 수만큼만 자리표가 생겨요
+const mkSlots = teams => teams.flatMap(t => Array.from({ length: cap(t) }, (_, i) => t.id + "-" + String(i + 1).padStart(2, "0"))).concat(TCH_SLOTS);
 const HINTS = ["우리의 6학년 이야기가 잘 느껴졌나요?","시작·중간·끝 흐름이 자연스러웠나요?","화면·소리·자막이 깔끔했나요?"];
 const DEFAULT = {
   teams: mkTeams(4),
@@ -223,10 +224,17 @@ const voters = t => joins.filter(j => j.team !== t.id && (validTeam(j.team) || j
 function stats(){
   const items = C.items || DEFAULT.items;
   const rows = (C.teams || []).map(t => {
-    const v = votes.filter(x => x.team === t.id && slotTeam(x.student) !== t.id);   // 자기 모둠 표는 빼요
+    const all = votes.filter(x => x.team === t.id && slotTeam(x.student) !== t.id);   // 자기 모둠 표는 빼요
+    const tchV = all.filter(x => slotTeam(x.student) === TCH);                          // 선생님 표는 항상 반영
+    const stu = all.filter(x => slotTeam(x.student) !== TCH);
+    const ones = stu.filter(x => (x.s || []).length && x.s.every(y => y === 1));          // 전부 1점 → 장난으로 보고 빼요
+    const rest = stu.filter(x => !ones.includes(x)).sort((a, b) => (a.total || 0) - (b.total || 0));
+    const cut = rest.length >= 5 ? Math.max(1, Math.floor(rest.length * 0.2)) : 0;       // 5표 이상이면 가장 높은/낮은 20%씩 빼요
+    const v = rest.slice(cut, rest.length - cut).concat(tchV);
+    const dropped = ones.length + cut * 2, onesN = ones.length;
     const n = v.length, sum = v.reduce((a, x) => a + (x.total || 0), 0);
     const per = items.map((_, k) => n ? v.reduce((a, x) => a + (x.s?.[k] || 0), 0) / n : 0);
-    return { ...t, n, sum, avg: n ? sum / n : 0, per, expect: voters(t).length };
+    return { ...t, n, all: all.length, dropped, onesN, sum, avg: n ? sum / n : 0, per, expect: voters(t).length };
   });
   rows.sort((a, b) => b.avg - a.avg);
   rows.forEach((r, i) => r.rank = i && Math.abs(r.avg - rows[i-1].avg) < 1e-9 ? rows[i-1].rank : i + 1);
@@ -259,7 +267,7 @@ function renderRun(){
       ? "학생들이 지금 모둠을 고를 수 있어요. 모두 골랐으면 <b>닫아 주세요</b>."
       : "닫혀 있어요. 이미 고른 기기는 그대로 평가할 수 있어요."}
       번호표는 학생 화면 위쪽에 "3-04"(3모둠 4번)처럼 보여요. 잘못 고른 기기는 번호표를 <b>두 번</b> 누르면 다시 고를 수 있어요.</p>
-    <div class="joins">${teams.map(t => `<div class="jcol ${odd(t) ? "bad" : ""}"><h3>${esc(t.name)}<b>${byTeam[t.id].length}</b></h3>
+    <div class="joins">${teams.map(t => `<div class="jcol ${odd(t) ? "bad" : ""}"><h3>${esc(t.name)}<b>${byTeam[t.id].length}${t.n > 0 ? `<small style="font-size:16px;color:var(--sub)"> / ${t.n}명</small>` : ""}</b></h3>
         <div class="chips">${byTeam[t.id].map(chip).join("") || `<span class="muted" style="font-size:13px">아직 없어요</span>`}</div></div>`).join("")}
       <div class="jcol" style="border-color:#7b61ff;background:#f1edff"><h3>👩‍🏫 선생님<b>${tch.length}</b></h3>
         <div class="chips">${tch.map(chip).join("") || `<span class="muted" style="font-size:13px">아직 없어요</span>`}</div></div>
@@ -324,16 +332,16 @@ function renderResult(){
   const fmt = x => (Math.round(x * 100) / 100).toString();
   app.innerHTML = `<div class="card"><div class="row" style="margin:0 0 12px; justify-content:space-between">
       <h2 style="margin:0">순위표 <small class="muted">${esc(L.classes?.[+clsId.slice(1) - 1] || "")}</small></h2>
-      <div class="row" style="margin:0"><span class="muted">순위 기준: 평균 (자기 모둠 제외)</span>
+      <div class="row" style="margin:0"><span class="muted">순위 기준: 평균 (자기 모둠·장난 점수 제외)</span>
         <button class="btn yellow" id="show">🏆 발표 화면</button></div></div>
     ${showTable ? `<div class="row" style="margin:0 0 10px"><button class="btn gray" id="hideT">🙈 순위표 숨기기</button></div>
-    <table><tr><th>순위</th><th style="text-align:left">모둠</th><th>평가한 기기</th>${items.map(i => `<th>${esc(i)}<br>(평균)</th>`).join("")}<th>합계</th><th>평균<br>(15점 만점)</th></tr>
+    <table><tr><th>순위</th><th style="text-align:left">모둠</th><th>받은 표</th><th>뺀 표</th>${items.map(i => `<th>${esc(i)}<br>(평균)</th>`).join("")}<th>합계</th><th>평균<br>(15점 만점)</th></tr>
     ${rows.map(r => `<tr class="${r.rank === 1 && r.n ? "first" : ""}"><td>${r.rank === 1 && r.n ? "🥇" : r.rank}</td><td class="name">${esc(r.name)}${r.title ? `<br><small class="muted" style="font-family:'Gowun Dodum'">${esc(r.title)}</small>` : ""}</td>
-      <td>${r.n} / ${r.expect}</td>${r.per.map(p => `<td>${fmt(p)}</td>`).join("")}<td>${r.sum}</td><td><b>${fmt(r.avg)}</b></td></tr>`).join("")}</table>`
+      <td>${r.all} / ${r.expect}</td><td>${r.dropped ? r.dropped + (r.onesN ? `<br><small class="muted">전부1점 ${r.onesN}</small>` : "") : "-"}</td>${r.per.map(p => `<td>${fmt(p)}</td>`).join("")}<td>${r.sum}</td><td><b>${fmt(r.avg)}</b></td></tr>`).join("")}</table>`
     : `<div class="hideBox"><div style="font-size:54px">🙈</div><p class="big2">순위표가 가려져 있어요</p>
         <p class="muted">전자칠판에 연결돼 있다면 학생들에게 보일 수 있어요.<br>버튼을 <b>두 번</b> 눌러야 펼쳐져요.</p>
         <button class="btn ${tableArm ? "red" : "gray"}" id="showT">${tableArm ? "정말 펼칠까요? 한 번 더 누르기" : "👀 순위표 보기"}</button></div>`}
-    <p class="muted" style="margin-top:12px">💡 자기 모둠에 준 점수는 빠지고, 모둠마다 평가 인원이 달라서 <b>평균</b>으로 순위를 매겨요.</p></div>`;
+    <p class="muted" style="margin-top:12px">💡 자기 모둠에 준 점수는 빠져요. 장난 점수를 막으려고 <b>전부 1점</b>인 표는 빼고, 학생 표가 5개 이상이면 <b>가장 높은 점수·가장 낮은 점수 20%씩</b> 빼고 평균을 내요. 선생님 점수는 항상 들어가요. 합계·평균은 남은 표로 계산해요.</p></div>`;
   document.getElementById("show").onclick = () => { showTable = false; tableArm = false; openStage(); };
   document.getElementById("hideT")?.addEventListener("click", () => { showTable = false; render(); });
   document.getElementById("showT")?.addEventListener("click", () => {
@@ -354,8 +362,8 @@ function renderSetup(){
     <div class="card"><h2>${esc(clsName)} 모둠 수</h2>
       <p class="muted" style="margin-top:0">반마다 따로 저장돼요. 영상 제목은 비워 둬도 돼요.</p>
       <div class="stepper"><button id="minus">−</button><b>${n}</b><button id="plus">＋</button><span class="muted">모둠</span></div>
-      <div class="tlist">${draft.teams.map((t, i) => `<label><span>${esc(t.name)}</span><input type="text" data-i="${i}" class="ttl" placeholder="영상 제목 (선택)" value="${esc(t.title)}"></label>`).join("")}</div>
-      <small class="muted">⚠️ 평가를 시작한 뒤에는 모둠 수를 줄이지 마세요.</small></div>
+      <div class="tlist">${draft.teams.map((t, i) => `<label><span>${esc(t.name)}</span><input type="number" data-i="${i}" class="tn" min="1" max="15" placeholder="인원" value="${t.n > 0 ? t.n : ""}" style="width:76px;flex:none;text-align:center"><small class="muted" style="flex:none">명</small><input type="text" data-i="${i}" class="ttl" placeholder="영상 제목 (선택)" value="${esc(t.title)}"></label>`).join("")}</div>
+      <small class="muted">👥 <b>모둠 인원</b>을 적으면 그 수만큼만 고를 수 있어요. 다른 모둠을 일부러 고르면 그 모둠 친구 자리가 없어져서 바로 드러나요. 비워 두면 제한 없음.<br>⚠️ 모둠 고르기를 열기 <b>전에</b> 저장하세요. 평가를 시작한 뒤에는 모둠 수·인원을 줄이지 마세요.</small></div>
     <div class="card"><h2>평가 항목 (각 1~5점)</h2>
       ${draft.items.map((it, k) => `<div style="margin-bottom:12px"><input type="text" class="it" data-k="${k}" value="${esc(it)}" style="font-family:Jua;font-size:18px">
         <input type="text" class="hi" data-k="${k}" value="${esc(draft.hints[k] || "")}" placeholder="학생 화면에 보일 설명" style="margin-top:6px;font-size:14px"></div>`).join("")}</div></div>
@@ -368,6 +376,7 @@ function renderSetup(){
 
   const keep = () => {
     app.querySelectorAll(".ttl").forEach(el => draft.teams[+el.dataset.i].title = el.value);
+    app.querySelectorAll(".tn").forEach(el => draft.teams[+el.dataset.i].n = Math.min(15, Math.max(0, parseInt(el.value) || 0)));
     app.querySelectorAll(".it").forEach(el => draft.items[+el.dataset.k] = el.value);
     app.querySelectorAll(".hi").forEach(el => draft.hints[+el.dataset.k] = el.value);
     draft.title = document.getElementById("title").value; draft.classes = document.getElementById("classes").value;
@@ -383,7 +392,7 @@ function renderSetup(){
   document.getElementById("plus").onclick = () => resize(1);
   document.getElementById("save").onclick = async () => {
     keep();
-    const teams = draft.teams.map((t, i) => ({ id: "t" + (i + 1), name: (i + 1) + "모둠", title: t.title.trim() }));
+    const teams = draft.teams.map((t, i) => ({ id: "t" + (i + 1), name: (i + 1) + "모둠", title: t.title.trim(), n: t.n > 0 ? t.n : 0 }));
     const items = draft.items.map((x, k) => x.trim() || DEFAULT.items[k]);
     const hints = draft.hints.map(x => x.trim());
     const classes = draft.classes.split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 8);

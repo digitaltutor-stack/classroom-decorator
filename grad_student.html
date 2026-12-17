@@ -313,6 +313,7 @@ function renderPick(){
   if (picked) {
     const t = teamOf(picked);
     app.innerHTML = `<div class="card center"><p class="muted">우리 모둠이 맞나요?<br><b>한 번 고르면 바꿀 수 없어요!</b></p>
+      <p class="muted" style="font-size:13px;margin-top:-4px">모둠마다 자리가 정해져 있어요. 다른 모둠을 고르면 그 모둠 친구 자리가 없어져요.</p>
       <div class="pick-big">${esc(t?.name)}</div>${t?.title ? `<p class="muted" style="margin-top:0">「${esc(t.title)}」</p>` : ""}
       <div class="confirm"><button class="btn gray" id="no">아니요</button><button class="btn" id="yes" ${claiming ? "disabled" : ""}>${claiming ? "확인 중…" : "네, 맞아요!"}</button></div>
       <div class="err">${esc(pickErr)}</div></div>`;
@@ -343,7 +344,7 @@ async function claim(){
     }
   }
   if (ok) { picked = null; sfx.done(); }
-  else if (!pickErr) pickErr = "지금은 고를 수 없어요. 선생님께 말해요.";
+  else if (!pickErr) pickErr = slots.length ? "지금은 고를 수 없어요. 선생님께 말해요." : (teamOf(picked)?.name || "") + " 자리가 다 찼어요. 손을 들고 선생님께 말해요.";
   claiming = false; render();
 }
 
@@ -359,7 +360,8 @@ function renderForm(team){
     ${items.map((it, k) => `<div class="item ${scores[k] ? "ok" : ""}"><div class="ic c${k}">${ICONS[k]}</div><h3>${esc(it)}</h3><p>${esc(hints[k] || "")}</p>
       <div class="stars" data-k="${k}">${[1,2,3,4,5].map(v => `<button data-v="${v}" class="${scores[k] >= v ? "on" : ""}" aria-label="${v}점">${STAR}<span>${STAR_LABEL[v-1]}</span></button>`).join("")}</div></div>`).join("")}
     <div class="submit-row"><button class="btn go" id="send" ${ready && !sending ? "" : "disabled"}>${sending ? "보내는 중…" : ready ? "🎬 평가 보내기" : "별을 모두 골라요"}</button>
-      <div class="err">${esc(errMsg)}</div></div></div>`;
+      <div class="err">${esc(errMsg)}</div>
+      <p class="muted center" style="font-size:13px;margin:10px 0 0">🙏 영상을 보고 솔직하게 평가해요. 장난 점수(전부 1점, 너무 튀는 점수)는 자동으로 빠져요.</p></div></div>`;
   app.querySelectorAll(".stars").forEach(row => {
     const k = +row.dataset.k;
     row.querySelectorAll("button").forEach(b => b.onclick = () => {
