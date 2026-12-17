@@ -168,6 +168,7 @@ const tag = slot => String(slot || "").split("-")[1] || "?";
 
 let L = null, clsId = null, C = null, votes = [], joins = [];
 let contestRef = null, votesCol = null, claimsCol = null, unsubs = [];
+let pinShow = false;
 let tab = "run", showTable = false, tableArm = false, resetArm = false, releaseArm = null, draft = null;
 
 const fail = err => { app.innerHTML = `<div class="card"><h2>Firebase 연결 실패</h2><p>${esc(err.code)} — 보안 규칙(Rules)을 확인해 주세요.</p></div>`; };
@@ -200,7 +201,8 @@ function openClass(id){
   unsubs.push(onSnapshot(contestRef, async snap => {
     if (!snap.exists()) { try { await setDoc(contestRef, DEFAULT); } catch (e) { fail(e); } return; }
     C = { ...DEFAULT, ...snap.data() };
-    if (!(C.students || []).length || !C.students.includes(TCH_SLOTS[0])) { try { await updateDoc(contestRef, { students: mkSlots(C.teams || []) }); } catch (e) {} return; } if (tab !== "setup" || !draft) render();
+    if (!(C.students || []).length || !C.students.includes(TCH_SLOTS[0])) { try { await updateDoc(contestRef, { students: mkSlots(C.teams || []) }); } catch (e) {} return; }
+    if (!C.meta?.pin) { try { await updateDoc(contestRef, { meta: { ...(C.meta || {}), pin: String(1000 + Math.floor(Math.random() * 9000)) } }); } catch (e) {} return; } if (tab !== "setup" || !draft) render();
   }, fail));
   unsubs.push(onSnapshot(votesCol, s => { votes = s.docs.map(d => d.data()); if (tab !== "setup") render(); }));
   unsubs.push(onSnapshot(claimsCol, s => { joins = s.docs.map(d => ({ slot: d.id, device: d.data().device, team: d.id.split("-")[0] })); if (tab !== "setup") render(); }));
@@ -263,8 +265,9 @@ function renderRun(){
         <div class="chips">${tch.map(chip).join("") || `<span class="muted" style="font-size:13px">아직 없어요</span>`}</div></div>
       ${stray.length ? `<div class="jcol bad"><h3>없는 모둠<b>${stray.length}</b></h3><div class="chips">${stray.map(chip).join("")}</div></div>` : ""}</div>
     ${teams.some(odd) ? `<p class="warn" style="margin:8px 0 0">⚠️ 빨간 모둠은 인원이 유난히 많아요. "○모둠 손 들어 볼까?"로 한 번 확인해 보세요.</p>` : ""}
-    <div class="tlink"><b>👩‍🏫 담임선생님 입장 방법</b> — 학생들과 <b>같은 QR</b>로 들어와서, 모둠을 고르기 전에 화면 위쪽 <b>「졸업영상 시상식」 제목을 빠르게 5번</b> 누르세요. 학생 화면에는 선생님 버튼이 없어요. (모둠 고르기가 열려 있을 때) 아래 링크로 바로 들어와도 돼요.
-      <div class="row" style="margin-top:6px"><input type="text" id="tUrl" readonly value="${esc(location.href.replace(/grad_teacher\.html.*$/, "grad_student.html?t=1"))}"><button class="btn navy" id="tCopy">복사</button></div></div>
+    <div class="tlink"><div class="row" style="margin:0"><b>👩‍🏫 담임선생님 입장</b>
+        <span style="flex:1">학생들과 같은 QR로 들어와서 화면 맨 아래 「선생님이신가요?」를 누르고 <b>입장 번호</b>를 넣으면 돼요. 모든 모둠을 평가해요.</span>
+        <button class="btn navy" id="pinShow" style="font-size:20px;min-width:150px">${pinShow ? "번호 " + esc(C.meta?.pin || "----") : "🔒 번호 보기"}</button></div></div>
     <div class="row"><button class="btn gray" id="releaseAll">${releaseArm === "*ALL*" ? "정말 모두 풀까요? 한 번 더 누르기" : "모둠 선택 모두 풀기"}</button></div></div>`;
 
   // ② 평가
@@ -300,9 +303,9 @@ function renderRun(){
     releaseArm = null;
     try { await deleteDoc(doc(claimsCol, d)); toast((slotTeam(d) === TCH ? "선생님 " : +slotTeam(d).slice(1) + "-") + tag(d) + " 풀었어요 — 그 기기에서 다시 고르면 돼요"); } catch (e) { toast("실패: " + e.code); }
   });
-  document.getElementById("tCopy").onclick = async () => {
-    const el = document.getElementById("tUrl");
-    try { await navigator.clipboard.writeText(el.value); toast("담임선생님용 링크를 복사했어요"); } catch (e) { el.select(); document.execCommand("copy"); toast("복사했어요"); }
+  document.getElementById("pinShow").onclick = () => {   // 전자칠판에 비칠 수 있어서 5초만 보여요
+    pinShow = !pinShow; render();
+    if (pinShow) setTimeout(() => { pinShow = false; render(); }, 5000);
   };
   document.getElementById("releaseAll").onclick = async () => {
     if (releaseArm !== "*ALL*") { releaseArm = "*ALL*"; render(); return; }
@@ -385,7 +388,7 @@ function renderSetup(){
     const hints = draft.hints.map(x => x.trim());
     const classes = draft.classes.split(/[,，]/).map(s => s.trim()).filter(Boolean).slice(0, 8);
     try {
-      await updateDoc(contestRef, { teams, students: mkSlots(teams), items, meta: { hints } });
+      await updateDoc(contestRef, { teams, students: mkSlots(teams), items, meta: { ...(C.meta || {}), hints } });
       const liveUpd = { cls: L.cls, title: draft.title.trim() || LIVE_DEFAULT.title, classes: classes.length ? classes : LIVE_DEFAULT.classes };
       if (+clsId.slice(1) > liveUpd.classes.length) liveUpd.cls = "c1";
       await updateDoc(liveRef, { meta: liveUpd });
